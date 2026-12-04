@@ -1,5 +1,22 @@
-
-
-# Added by cargo
-
+# Build output
 /target
+
+# Backup files from rustfmt
+**/*.rs.bk
+
+# Debug info files on Windows (MSVC)
+*.pdb
+
+# Code coverage data
+*.profraw
+*.profdata
+
+# Editors and IDEs
+.idea/
+.vscode/
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
