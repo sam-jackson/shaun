@@ -6,13 +6,9 @@ shaun works with any AI agent. It is not tied to a particular model or tool.
 
 ## The foreman analogy
 
-| On a building site | In shaun |
-| --- | --- |
-| The client sets the goal | You set the direction |
-| The foreman briefs the crew | shaun gives the agent its context |
-| The foreman keeps the job sheet | shaun holds and tracks the tasks |
-| The crew does the work | The agent carries out each task |
-| The crew asks the client when unsure | The agent contacts you directly |
+- **The client** (you) sets the direction.
+- **The foreman** (shaun) briefs the crew and keeps the job sheet.
+- **The crew** (the agents) does the work, and asks you directly when unsure.
 
 The foreman briefs and tracks. It does not do the work itself, and it does not stand between you and the agent.
 
