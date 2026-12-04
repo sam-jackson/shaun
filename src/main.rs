@@ -1,4 +1,5 @@
 mod jobsheet;
+mod repo;
 mod task;
 
 use clap::{Parser, Subcommand};

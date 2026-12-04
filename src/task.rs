@@ -40,3 +40,16 @@ pub enum Status {
     /// Finished
     Done,
 }
+
+/// A task that has not been stored yet, so has no id.
+#[derive(Debug, Clone)]
+pub struct NewTask {
+    /// Short summary of the task
+    pub title: String,
+
+    /// The full specification of the task
+    pub body: String,
+
+    /// The task this is a sub-task of, if any
+    pub parent: Option<u64>,
+}
