@@ -11,25 +11,11 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-/// Overrides the data folder, e.g. so tests never touch the real one.
-const DATA_DIR_ENV: &str = "SHAUN_DATA_DIR";
-
 /// Longest readable part of a project key, in characters.
 const MAX_READABLE_LEN: usize = 32;
 
 /// Number of hex characters of the hash kept in a project key.
 const HASH_LEN: usize = 12;
-
-/// shaun's data folder: `$SHAUN_DATA_DIR`, else `$XDG_DATA_HOME/shaun`,
-/// else `~/.local/share/shaun`.
-pub fn data_dir() -> io::Result<PathBuf> {
-    if let Some(dir) = std::env::var_os(DATA_DIR_ENV) {
-        return Ok(PathBuf::from(dir));
-    }
-    dirs::data_dir()
-        .map(|dir| dir.join("shaun"))
-        .ok_or_else(|| io::Error::other("could not find the home folder"))
-}
 
 /// The project that `cwd` belongs to: the nearest folder at or above it
 /// that contains `.git`, or `cwd` itself if there is none.

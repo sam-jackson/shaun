@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::data_dir;
 use crate::repo::TaskRepo;
 use crate::task::{NewTask, Task};
 
@@ -33,7 +34,7 @@ impl FsRepo {
     /// The repository for the project that `cwd` belongs to.
     pub fn open(cwd: &Path) -> io::Result<Self> {
         let root = paths::project_root(cwd)?;
-        let dir = paths::project_dir(&paths::data_dir()?, &paths::project_key(&root));
+        let dir = paths::project_dir(&data_dir::data_dir()?, &paths::project_key(&root));
         Ok(Self::new(dir, root))
     }
 

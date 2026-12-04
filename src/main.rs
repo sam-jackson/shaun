@@ -1,6 +1,9 @@
+mod brief;
+mod data_dir;
 mod jobsheet;
 mod repo;
 mod task;
+mod templates;
 
 use std::env;
 use std::io;
@@ -93,7 +96,10 @@ fn run(command: Command) -> io::Result<()> {
             }
         }
         Command::Brief { description } => {
-            println!("brief: {description:?} - not implemented yet");
+            let template = templates::load(&data_dir::data_dir()?, templates::BRIEF)?;
+            let model = brief::model_from_env();
+            let brief = brief::render(&template, &description, &brief::image_name_from_env())?;
+            brief::start_agent(&brief, model.as_deref())?;
         }
         Command::Update { id, note } => {
             let Some(note) = note else {
