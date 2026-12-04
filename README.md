@@ -14,8 +14,8 @@ The foreman briefs and tracks. It does not do the work itself, and it does not s
 
 ## How a job runs
 
-1. You add tasks to the job sheet.
-2. An agent fetches its brief with the shaun CLI.
+1. You brief shaun on a new task.
+2. An agent receives its brief in its first message.
 3. The agent does the work and updates the task through the CLI.
 4. If the agent finds more work along the way, it adds sub-tasks.
 5. If the agent needs a decision, it contacts you directly.
