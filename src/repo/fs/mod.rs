@@ -1,6 +1,6 @@
 //! A task repository kept as JSON files on the local filesystem.
 
-pub mod paths;
+mod paths;
 
 use std::io;
 use std::path::{Path, PathBuf};
