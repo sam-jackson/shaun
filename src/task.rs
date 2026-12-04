@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// A task on the job sheet.
@@ -39,6 +41,19 @@ pub enum Status {
 
     /// Finished
     Done,
+}
+
+impl fmt::Display for Status {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let name = match self {
+            Status::Todo => "todo",
+            Status::InProgress => "in_progress",
+            Status::Blocked => "blocked",
+            Status::Done => "done",
+        };
+        // `pad` rather than `write_str`, so widths like `{:<11}` apply
+        f.pad(name)
+    }
 }
 
 /// A task that has not been stored yet, so has no id.

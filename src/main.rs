@@ -2,7 +2,15 @@ mod jobsheet;
 mod repo;
 mod task;
 
+use std::env;
+use std::io;
+use std::process::ExitCode;
+
 use clap::{Parser, Subcommand};
+
+use crate::jobsheet::JobSheet;
+use crate::repo::fs::FsRepo;
+use crate::task::NewTask;
 
 /// A foreman for AI agents: briefs them and keeps the job sheet.
 #[derive(Parser)]
@@ -48,25 +56,55 @@ enum Command {
     },
 }
 
-fn main() {
+fn main() -> ExitCode {
     let cli = Cli::parse();
+    match run(cli.command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("shaun: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
-    match cli.command {
+fn run(command: Command) -> io::Result<()> {
+    let sheet = JobSheet::new(FsRepo::open(&env::current_dir()?)?);
+
+    match command {
         Command::Add {
             title,
             body,
             parent,
         } => {
-            println!("add: {title:?} (parent: {parent:?}) - not implemented yet\n{body}");
+            let task = sheet.add(NewTask {
+                title,
+                body,
+                parent,
+            })?;
+            println!("Added task {}", task.id);
         }
         Command::List => {
-            println!("list - not implemented yet");
+            for task in sheet.list()? {
+                print!("{:>4}  {:<11}  {}", task.id, task.status, task.title);
+                if let Some(parent) = task.parent {
+                    print!("  (sub-task of {parent})");
+                }
+                println!();
+            }
         }
         Command::Brief { description } => {
             println!("brief: {description:?} - not implemented yet");
         }
         Command::Update { id, note } => {
-            println!("update: task {id} (note: {note:?}) - not implemented yet");
+            let Some(note) = note else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "nothing to update: pass --note",
+                ));
+            };
+            sheet.add_note(id, note)?;
+            println!("Updated task {id}");
         }
     }
+    Ok(())
 }
