@@ -1,5 +1,7 @@
 use std::fmt;
+use std::path::PathBuf;
 
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 /// A task on the job sheet.
@@ -23,11 +25,19 @@ pub struct Task {
     /// Progress notes, oldest first
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+
+    /// The git worktree the task is worked in, once it has been started
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<PathBuf>,
 }
 
 /// Where a task is in its life.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// `ValueEnum` lets clap parse it from the command line, as in
+/// `--status in_progress`, using the same names as the JSON files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "snake_case")]
+#[value(rename_all = "snake_case")]
 pub enum Status {
     /// Not started yet
     #[default]

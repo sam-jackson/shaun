@@ -11,8 +11,14 @@ use std::path::{Path, PathBuf};
 /// The brief an agent gets when the user runs `shaun brief`.
 pub const BRIEF: &str = "brief.md";
 
+/// The message an agent gets when the user runs `shaun start`.
+pub const WORK: &str = "work.md";
+
 /// Every built-in template: its file name and default contents.
-const DEFAULTS: &[(&str, &str)] = &[(BRIEF, include_str!("../templates/brief.md"))];
+const DEFAULTS: &[(&str, &str)] = &[
+    (BRIEF, include_str!("../templates/brief.md")),
+    (WORK, include_str!("../templates/work.md")),
+];
 
 /// The folder in shaun's data folder that holds the templates.
 pub fn dir(data_dir: &Path) -> PathBuf {

@@ -2,18 +2,20 @@ mod brief;
 mod data_dir;
 mod jobsheet;
 mod repo;
+mod start;
 mod task;
 mod templates;
 
 use std::env;
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 use crate::jobsheet::JobSheet;
 use crate::repo::fs::FsRepo;
-use crate::task::NewTask;
+use crate::task::{NewTask, Status};
 
 /// A foreman for AI agents: briefs them and keeps the job sheet.
 #[derive(Parser)]
@@ -48,6 +50,16 @@ enum Command {
         description: String,
     },
 
+    /// Start an agent on a task, in its own git worktree
+    Start {
+        /// The task to start
+        id: u64,
+
+        /// Where to put the worktree [default: .worktree/task-<id>-<title>]
+        #[arg(long)]
+        worktree: Option<PathBuf>,
+    },
+
     /// Update a task as work progresses
     Update {
         /// The task to update
@@ -56,6 +68,10 @@ enum Command {
         /// A progress note to record on the task
         #[arg(long)]
         note: Option<String>,
+
+        /// The task's new status
+        #[arg(long)]
+        status: Option<Status>,
     },
 }
 
@@ -101,14 +117,23 @@ fn run(command: Command) -> io::Result<()> {
             let brief = brief::render(&template, &description, &brief::image_name_from_env())?;
             brief::start_agent(&brief, model.as_deref())?;
         }
-        Command::Update { id, note } => {
-            let Some(note) = note else {
+        Command::Start { id, worktree } => {
+            let _ = (id, worktree);
+            todo!("shaun start")
+        }
+        Command::Update { id, note, status } => {
+            if note.is_none() && status.is_none() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "nothing to update: pass --note",
+                    "nothing to update: pass --note or --status",
                 ));
-            };
-            sheet.add_note(id, note)?;
+            }
+            if let Some(note) = note {
+                sheet.add_note(id, note)?;
+            }
+            if let Some(status) = status {
+                sheet.set_status(id, status)?;
+            }
             println!("Updated task {id}");
         }
     }

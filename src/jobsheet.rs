@@ -1,7 +1,8 @@
 use std::io::{self, ErrorKind};
+use std::path::PathBuf;
 
 use crate::repo::TaskRepo;
-use crate::task::{NewTask, Task};
+use crate::task::{NewTask, Status, Task};
 
 /// The tasks of one project, and the rules for changing them.
 #[derive(Debug)]
@@ -42,6 +43,19 @@ impl<R: TaskRepo> JobSheet<R> {
         self.repo.save(&task)?;
         Ok(task)
     }
+
+    /// Set a task's status.
+    pub fn set_status(&self, id: u64, status: Status) -> io::Result<Task> {
+        let _ = (id, status);
+        todo!()
+    }
+
+    /// Mark a task as started in `worktree`: record the worktree and set
+    /// the status to in progress. Fails if the task is done.
+    pub fn start(&self, id: u64, worktree: PathBuf) -> io::Result<Task> {
+        let _ = (id, worktree);
+        todo!()
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +91,7 @@ mod tests {
                 status: Default::default(),
                 parent: new.parent,
                 notes: Vec::new(),
+                worktree: None,
             };
             tasks.push(task.clone());
             Ok(task)

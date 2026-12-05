@@ -20,3 +20,6 @@
 # OS files
 .DS_Store
 Thumbs.db
+
+# Task worktrees made by shaun start
+/.worktree/

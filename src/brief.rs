@@ -67,7 +67,7 @@ pub fn start_agent(brief: &str, model: Option<&str>) -> io::Result<()> {
 }
 
 /// The arguments that start Claude with this brief and model.
-fn claude_args<'a>(brief: &'a str, model: Option<&'a str>) -> Vec<&'a str> {
+pub fn claude_args<'a>(brief: &'a str, model: Option<&'a str>) -> Vec<&'a str> {
     let mut args = Vec::new();
     if let Some(model) = model {
         args.extend(["--model", model]);

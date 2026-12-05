@@ -43,6 +43,11 @@ impl FsRepo {
         Self { dir, root }
     }
 
+    /// The project's own folder: the root of its git repository.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn tasks_dir(&self) -> PathBuf {
         self.dir.join("tasks")
     }
@@ -99,6 +104,7 @@ impl TaskRepo for FsRepo {
             status: Default::default(),
             parent: new.parent,
             notes: Vec::new(),
+            worktree: None,
         };
         self.save(&task)?;
         Ok(task)
