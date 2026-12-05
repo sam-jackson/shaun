@@ -9,8 +9,9 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 // - The Tasks panel, beside the terminals like Files and Changes: the job
 //   sheet of the focused terminal's folder. The shaun layout puts it in its
 //   panel stack, and the tab bar (shaun-tabs) has a Tasks button for it.
-// - A dialog for one task (props `{ task }`), opened by clicking a task in
-//   the panel.
+// - A dialog for one task (props `{ task, project, command }`), opened by
+//   clicking a task in the panel. Its Start button opens a new herdr tab in
+//   the project's folder running `shaun start <id>`, then closes the dialog.
 // - A "New brief" button in the panel's header, opening a dialog (props
 //   `{ brief, command, project }`) for a brief. Submitting it starts
 //   `shaun brief` in a new terminal in the project's folder. See brief.js.
@@ -18,7 +19,8 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 // The panel reads tasks with `shaun list --json` in the focused terminal's
 // folder when it is shown, when that folder changes and every few seconds
 // after, so a change made with `shaun` shows within POLL_MS. The panel
-// doesn't write the job sheet; a brief starts an agent, which may.
+// doesn't write the job sheet; a task's Start and a brief start an agent,
+// which may.
 //
 // `<app home>/shaun.json` can name the command to run in place of `shaun`,
 // and arguments to put before shaun's own:
@@ -107,7 +109,7 @@ export default class Shaun extends View {
 
   render(cx) {
     const t = theme();
-    if (props()?.task) return taskDetails(t, props().task);
+    if (props()?.task) return taskDetails(t, props());
     if (props()?.brief) return briefDialog(t, this.briefState, this.handle);
 
     // Focus on a terminal in another folder loads its tasks straight away.
@@ -121,7 +123,7 @@ export default class Shaun extends View {
 
     // Headed like herdr's Changes panel: its name, how many open tasks, and
     // the folder whose job sheet it shows.
-    const state = { tasks: this.tasks, error: this.error };
+    const state = { tasks: this.tasks, error: this.error, project: this.project, command: this.command };
     const bare = props()?.bare === true;
     return v_flex().id("shaun-tasks").size_full().min_h(0).overflow_hidden()
       .text_color(t.foreground).text_size(13)
