@@ -8,6 +8,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use sha2::{Digest, Sha256};
 
@@ -17,18 +18,40 @@ const MAX_READABLE_LEN: usize = 32;
 /// Number of hex characters of the hash kept in a project key.
 const HASH_LEN: usize = 12;
 
-/// The project that `cwd` belongs to: the nearest folder at or above it
-/// that contains `.git`, or `cwd` itself if there is none.
+/// The project that `cwd` belongs to: the root of its git repository, or
+/// `cwd` itself if it is not in one (or git is not installed).
+///
+/// We ask git for the shared `.git` folder and take its parent, so a linked
+/// worktree (e.g. `.worktree/task-11-...`) belongs to its main repository
+/// rather than being a project of its own. Needs git 2.31 or later.
 ///
 /// The result is canonical (absolute, symlinks resolved), so every way of
 /// reaching a project gives the same path.
 pub fn project_root(cwd: &Path) -> io::Result<PathBuf> {
     let cwd = cwd.canonicalize()?;
-    let root = cwd
-        .ancestors()
-        .find(|dir| dir.join(".git").exists())
-        .unwrap_or(&cwd);
-    Ok(root.to_path_buf())
+    match git_common_dir(&cwd) {
+        Some(git_dir) => match git_dir.parent() {
+            Some(root) => root.canonicalize(),
+            None => Ok(cwd),
+        },
+        None => Ok(cwd),
+    }
+}
+
+/// The main `.git` folder of the repository holding `dir`, as git reports it,
+/// or `None` if `dir` is not in a repository or git can't be run.
+fn git_common_dir(dir: &Path) -> Option<PathBuf> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    Some(PathBuf::from(text.trim_end_matches(['\r', '\n'])))
 }
 
 /// The folder name for a project: `<readable>-<hash>`, e.g. `shaun-3f9a1c2b7d4e`.
@@ -129,13 +152,28 @@ mod tests {
         assert_eq!(readable_name(Path::new(&long)).len(), MAX_READABLE_LEN);
     }
 
+    /// Runs git with `args` in `dir` and fails the test if it fails.
+    fn git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("could not run git");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     #[test]
     fn root_is_nearest_git_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
         let deep = repo.join("src/inner");
         fs::create_dir_all(&deep).unwrap();
-        fs::create_dir(repo.join(".git")).unwrap();
+        git(&repo, &["init", "--quiet"]);
 
         let expected = repo.canonicalize().unwrap();
         assert_eq!(project_root(&deep).unwrap(), expected);
@@ -143,14 +181,35 @@ mod tests {
     }
 
     #[test]
-    fn git_file_counts_too() {
-        // Git worktrees and submodules have a `.git` file, not a folder.
+    fn worktree_resolves_to_main_repo() {
         let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().join("worktree");
+        let repo = tmp.path().join("repo");
         fs::create_dir(&repo).unwrap();
-        fs::write(repo.join(".git"), "gitdir: elsewhere").unwrap();
+        git(&repo, &["init", "--quiet"]);
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        );
+        let worktree = repo.join(".worktree/task-11");
+        git(
+            &repo,
+            &["worktree", "add", "--quiet", worktree.to_str().unwrap()],
+        );
 
-        assert_eq!(project_root(&repo).unwrap(), repo.canonicalize().unwrap());
+        assert_eq!(
+            project_root(&worktree).unwrap(),
+            repo.canonicalize().unwrap()
+        );
     }
 
     #[test]
@@ -168,7 +227,8 @@ mod tests {
     fn symlinks_resolve_to_same_root() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
-        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "--quiet"]);
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&repo, &link).unwrap();
 
