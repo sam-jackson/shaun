@@ -4,9 +4,9 @@ The client's description:
 
 {{description}}
 
-Explore the codebase and ask the client about anything unclear. Then write a
-full specification: the goal, what is in and out of scope, and acceptance
-criteria. If the task is large, break it into sub-tasks.
+Explore the codebase, then write a full specification: the goal, what is in
+and out of scope, and acceptance criteria. List anything you are unsure of
+under "Open questions".
 
-Add the task with `{{image-name}} add "<title>" --body "<specification>"`, and each
-sub-task with `{{image-name}} add "<title>" --body "<specification>" --parent <id>`.
+Add the task with `{{image-name}} add "<title>" --body "<specification>"`,
+then stop.
