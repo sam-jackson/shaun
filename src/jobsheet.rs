@@ -33,12 +33,16 @@ impl<R: TaskRepo> JobSheet<R> {
         self.repo.list()
     }
 
+    /// The task with this id, or a `NotFound` error.
+    pub fn get(&self, id: u64) -> io::Result<Task> {
+        self.repo
+            .get(id)?
+            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, format!("no task {id}")))
+    }
+
     /// Record a progress note on a task.
     pub fn add_note(&self, id: u64, note: String) -> io::Result<Task> {
-        let mut task = self
-            .repo
-            .get(id)?
-            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, format!("no task {id}")))?;
+        let mut task = self.get(id)?;
         task.notes.push(note);
         self.repo.save(&task)?;
         Ok(task)
@@ -46,16 +50,36 @@ impl<R: TaskRepo> JobSheet<R> {
 
     /// Set a task's status.
     pub fn set_status(&self, id: u64, status: Status) -> io::Result<Task> {
-        let _ = (id, status);
-        todo!()
+        let mut task = self.get(id)?;
+        task.status = status;
+        self.repo.save(&task)?;
+        Ok(task)
     }
 
     /// Mark a task as started in `worktree`: record the worktree and set
     /// the status to in progress. Fails if the task is done.
     pub fn start(&self, id: u64, worktree: PathBuf) -> io::Result<Task> {
-        let _ = (id, worktree);
-        todo!()
+        let mut task = self.get(id)?;
+        check_startable(&task)?;
+        task.worktree = Some(worktree);
+        task.status = Status::InProgress;
+        self.repo.save(&task)?;
+        Ok(task)
     }
+}
+
+/// Fail if a task can't be started, because it is done.
+///
+/// Any other status can be started: a task in progress or blocked is
+/// resumed in its existing worktree.
+pub fn check_startable(task: &Task) -> io::Result<()> {
+    if task.status == Status::Done {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("task {} is done", task.id),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -151,6 +175,55 @@ mod tests {
 
         assert_eq!(updated.notes, ["one", "two"]);
         assert_eq!(sheet.list().unwrap()[0].notes, ["one", "two"]);
+    }
+
+    #[test]
+    fn set_status_saves() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None)).unwrap();
+
+        sheet.set_status(task.id, Status::Blocked).unwrap();
+        assert_eq!(sheet.get(task.id).unwrap().status, Status::Blocked);
+    }
+
+    #[test]
+    fn set_status_of_missing_task_fails() {
+        let sheet = JobSheet::new(MemRepo::default());
+
+        let err = sheet.set_status(1, Status::Done).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn start_records_worktree_and_status() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None)).unwrap();
+
+        sheet.start(task.id, PathBuf::from("/wt")).unwrap();
+        let task = sheet.get(task.id).unwrap();
+        assert_eq!(task.status, Status::InProgress);
+        assert_eq!(task.worktree, Some(PathBuf::from("/wt")));
+    }
+
+    #[test]
+    fn start_resumes_blocked_task() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None)).unwrap();
+        sheet.set_status(task.id, Status::Blocked).unwrap();
+
+        let task = sheet.start(task.id, PathBuf::from("/wt")).unwrap();
+        assert_eq!(task.status, Status::InProgress);
+    }
+
+    #[test]
+    fn start_rejects_done_task() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None)).unwrap();
+        sheet.set_status(task.id, Status::Done).unwrap();
+
+        let err = sheet.start(task.id, PathBuf::from("/wt")).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert_eq!(sheet.get(task.id).unwrap().worktree, None);
     }
 
     #[test]

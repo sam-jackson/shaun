@@ -8,8 +8,10 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::brief;
+use crate::jobsheet::{self, JobSheet};
+use crate::repo::TaskRepo;
 use crate::task::Task;
+use crate::{brief, data_dir, templates};
 
 /// The folder, under the project root, that holds the task worktrees.
 pub const WORKTREE_DIR: &str = ".worktree";
@@ -26,6 +28,47 @@ const ID_PLACEHOLDER: &str = "{{id}}";
 
 /// Shown in place of `{{notes}}` when a task has none yet.
 const NO_NOTES: &str = "(none yet)";
+
+/// Start an agent on a task: get its worktree ready, then run Claude there
+/// in this terminal until it ends.
+///
+/// `worktree` overrides where the worktree goes, and should be absolute.
+pub fn run<R: TaskRepo>(
+    sheet: &JobSheet<R>,
+    root: &Path,
+    id: u64,
+    worktree: Option<PathBuf>,
+) -> io::Result<()> {
+    let (task, path) = prepare(sheet, root, id, worktree)?;
+    let template = templates::load(&data_dir::data_dir()?, templates::WORK)?;
+    let message = render(&template, &task, &brief::image_name_from_env())?;
+    println!("Starting task {id} in {}", path.display());
+    start_agent(&message, model_from_env().as_deref(), &path)
+}
+
+/// Get a task ready for an agent: make (or reuse) its worktree, then record
+/// the worktree on the task and mark it in progress. Returns the updated
+/// task and the worktree's canonical path.
+///
+/// A task that is done is refused before git is touched, so it never gets
+/// a worktree. `worktree` overrides [`default_worktree`], and should be
+/// absolute.
+pub fn prepare<R: TaskRepo>(
+    sheet: &JobSheet<R>,
+    root: &Path,
+    id: u64,
+    worktree: Option<PathBuf>,
+) -> io::Result<(Task, PathBuf)> {
+    let task = sheet.get(id)?;
+    jobsheet::check_startable(&task)?;
+
+    let path = worktree.unwrap_or_else(|| default_worktree(root, &task));
+    ensure_worktree(root, &path, &worktree_name(&task))?;
+    // It exists now, so this tidies away any `..` in the path.
+    let path = path.canonicalize()?;
+    let task = sheet.start(id, path.clone())?;
+    Ok((task, path))
+}
 
 /// The worktree and branch name for a task: `task-<id>-<slug>`,
 /// e.g. `task-11-fix-the-login-bug`, or just `task-<id>` if the title
@@ -208,7 +251,8 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::task::Status;
+    use crate::repo::fs::FsRepo;
+    use crate::task::{NewTask, Status};
 
     fn task(id: u64, title: &str) -> Task {
         Task {
@@ -375,6 +419,67 @@ mod tests {
         ensure_worktree(repo.path(), &path, "task-1-x").unwrap();
 
         assert_eq!(current_branch(&path), "task-1-x");
+    }
+
+    /// A job sheet kept in `data`, for the project at `root`.
+    fn sheet(data: &Path, root: &Path) -> JobSheet<FsRepo> {
+        JobSheet::new(FsRepo::new(data.to_path_buf(), root.to_path_buf()))
+    }
+
+    fn add(sheet: &JobSheet<FsRepo>, title: &str) -> Task {
+        sheet
+            .add(NewTask {
+                title: title.to_string(),
+                body: String::new(),
+                parent: None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn prepare_makes_default_worktree_and_records_it() {
+        let repo = repo();
+        let root = repo.path().canonicalize().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let sheet = sheet(data.path(), &root);
+        let task = add(&sheet, "Fix it");
+
+        let (task, path) = prepare(&sheet, &root, task.id, None).unwrap();
+
+        assert_eq!(path, root.join(".worktree/task-1-fix-it"));
+        assert_eq!(current_branch(&path), "task-1-fix-it");
+        assert_eq!(task.status, Status::InProgress);
+        assert_eq!(sheet.get(task.id).unwrap().worktree, Some(path));
+    }
+
+    #[test]
+    fn prepare_uses_given_worktree_and_tidies_its_path() {
+        let repo = repo();
+        let root = repo.path().canonicalize().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let sheet = sheet(data.path(), &root);
+        let task = add(&sheet, "Fix it");
+
+        let given = root.join("sub/../elsewhere");
+        let (_, path) = prepare(&sheet, &root, task.id, Some(given)).unwrap();
+
+        assert_eq!(path, root.join("elsewhere"));
+        assert_eq!(current_branch(&path), "task-1-fix-it");
+    }
+
+    #[test]
+    fn prepare_refuses_done_task_without_touching_git() {
+        let repo = repo();
+        let root = repo.path().canonicalize().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let sheet = sheet(data.path(), &root);
+        let task = add(&sheet, "Fix it");
+        sheet.set_status(task.id, Status::Done).unwrap();
+
+        let err = prepare(&sheet, &root, task.id, None).unwrap_err();
+
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert!(!root.join(WORKTREE_DIR).exists());
     }
 
     #[test]

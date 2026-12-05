@@ -87,7 +87,9 @@ fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> io::Result<()> {
-    let sheet = JobSheet::new(FsRepo::open(&env::current_dir()?)?);
+    let repo = FsRepo::open(&env::current_dir()?)?;
+    let root = repo.root().to_path_buf();
+    let sheet = JobSheet::new(repo);
 
     match command {
         Command::Add {
@@ -118,8 +120,12 @@ fn run(command: Command) -> io::Result<()> {
             brief::start_agent(&brief, model.as_deref())?;
         }
         Command::Start { id, worktree } => {
-            let _ = (id, worktree);
-            todo!("shaun start")
+            // A path the user typed is relative to where they ran shaun.
+            let worktree = match worktree {
+                Some(path) => Some(env::current_dir()?.join(path)),
+                None => None,
+            };
+            start::run(&sheet, &root, id, worktree)?;
         }
         Command::Update { id, note, status } => {
             if note.is_none() && status.is_none() {
