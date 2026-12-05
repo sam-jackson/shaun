@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, focused, home, layout, panes, props, readTextFile, spaces, theme, window } from "herdr";
+import { briefButton, briefDialog, newBriefState } from "./brief.js";
 import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 
 // shaun in herdr-app:
@@ -10,11 +11,14 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 //   panel stack, and the tab bar (shaun-tabs) has a Tasks button for it.
 // - A dialog for one task (props `{ task }`), opened by clicking a task in
 //   the panel.
+// - A "New brief" button in the panel's header, opening a dialog (props
+//   `{ brief, command, project }`) for a brief. Submitting it starts
+//   `shaun brief` in a new terminal in the project's folder. See brief.js.
 //
 // The panel reads tasks with `shaun list --json` in the focused terminal's
 // folder when it is shown, when that folder changes and every few seconds
-// after, so a change made with `shaun` shows within POLL_MS. Nothing here
-// writes to the job sheet.
+// after, so a change made with `shaun` shows within POLL_MS. The panel
+// doesn't write the job sheet; a brief starts an agent, which may.
 //
 // `<app home>/shaun.json` can name the command to run in place of `shaun`,
 // and arguments to put before shaun's own:
@@ -32,6 +36,16 @@ export default class Shaun extends View {
     this.error = null;
     this.loading = false;
     this.lastResult = null; // to skip redrawing when nothing changed
+
+    // A brief's dialog gets its command and project from its props, and
+    // polls nothing.
+    if (props()?.brief) {
+      this.briefState = newBriefState();
+      this.handle = cx.focus_handle();
+      this.briefState.focus();
+      cx.timer.after(600, () => this.briefState.focus());
+      return;
+    }
 
     // `herdr-app check` runs init for real: don't run shaun there. A task's
     // dialog shows the task it was given and runs nothing.
@@ -94,6 +108,7 @@ export default class Shaun extends View {
   render(cx) {
     const t = theme();
     if (props()?.task) return taskDetails(t, props().task);
+    if (props()?.brief) return briefDialog(t, this.briefState, this.handle);
 
     // Focus on a terminal in another folder loads its tasks straight away.
     // No cx.notify() here: herdr doesn't allow it while rendering, and the
@@ -119,7 +134,8 @@ export default class Shaun extends View {
           div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted)
             .child(`${openTasks(state.tasks).length} open`)))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-          .child(tilde(this.project?.folder))))
+          .child(tilde(this.project?.folder)))
+        .child(briefButton(t, this.command, this.project)))
       .child(taskList(t, state));
   }
 }
