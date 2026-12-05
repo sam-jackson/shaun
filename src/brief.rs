@@ -54,21 +54,21 @@ pub fn model_from_env() -> Option<String> {
         .filter(|model| !model.is_empty())
 }
 
-/// Start Claude in a new herdr terminal, in the background, with this brief.
+/// Run Claude in this terminal with this brief, and wait for it to end.
 pub fn start_agent(brief: &str, model: Option<&str>) -> io::Result<()> {
-    let status = Command::new("hc")
-        .args(hc_args(brief, model))
+    let status = Command::new("claude")
+        .args(claude_args(brief, model))
         .status()
-        .map_err(|e| io::Error::new(e.kind(), format!("could not run hc: {e}")))?;
+        .map_err(|e| io::Error::new(e.kind(), format!("could not run claude: {e}")))?;
     if !status.success() {
-        return Err(io::Error::other(format!("hc run failed ({status})")));
+        return Err(io::Error::other(format!("claude failed ({status})")));
     }
     Ok(())
 }
 
-/// The arguments to `hc` that start Claude with this brief and model.
-fn hc_args<'a>(brief: &'a str, model: Option<&'a str>) -> Vec<&'a str> {
-    let mut args = vec!["run", "--bg", "claude"];
+/// The arguments that start Claude with this brief and model.
+fn claude_args<'a>(brief: &'a str, model: Option<&'a str>) -> Vec<&'a str> {
+    let mut args = Vec::new();
     if let Some(model) = model {
         args.extend(["--model", model]);
     }
@@ -116,15 +116,15 @@ mod tests {
     }
 
     #[test]
-    fn hc_args_without_model() {
-        assert_eq!(hc_args("brief", None), ["run", "--bg", "claude", "brief"]);
+    fn claude_args_without_model() {
+        assert_eq!(claude_args("brief", None), ["brief"]);
     }
 
     #[test]
-    fn hc_args_with_model() {
+    fn claude_args_with_model() {
         assert_eq!(
-            hc_args("brief", Some("opus")),
-            ["run", "--bg", "claude", "--model", "opus", "brief"]
+            claude_args("brief", Some("opus")),
+            ["--model", "opus", "brief"]
         );
     }
 }
