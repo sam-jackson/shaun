@@ -1,0 +1,42 @@
+# AGENTS.md
+
+shaun is a Rust CLI, a "foreman for AI agents". It briefs agents on tasks and keeps a job sheet of tasks per project. See `README.md` for the idea behind it.
+
+## Commands
+
+```sh
+cargo build
+cargo test                 # unit tests live in each module's `mod tests`
+cargo clippy --all-targets
+cargo fmt
+```
+
+To try the CLI without touching your real data or templates:
+
+```sh
+SHAUN_DATA_DIR=/tmp/shaun-dev USE_BUILTIN_TEMPLATES=1 cargo run -- list
+```
+
+## Layout
+
+- `src/main.rs`: the clap CLI (`add`, `list`, `brief`, `start`, `update`) and its dispatch.
+- `src/task.rs`: `Task`, `NewTask` and `Status`, which are serialised to JSON.
+- `src/jobsheet.rs`: `JobSheet<R: TaskRepo>`, which holds the rules for changing tasks (a parent must exist, a done task can't be started, and so on).
+- `src/repo/`: the `TaskRepo` trait for storage. `repo/fs` stores tasks as JSON files at `<data dir>/projects/<name>-<hash>/tasks/<id>.json`.
+- `src/brief.rs`: `shaun brief`, which renders the brief template and runs `claude` in this terminal.
+- `src/start.rs`: `shaun start`, which makes a git worktree under `.worktree/task-<id>-<slug>`, marks the task in progress, and runs `claude` there.
+- `src/templates.rs` and `templates/*.md`: the agent prompts. They are built into the binary and copied to `<data dir>/templates/` when missing. A file that is already there is never overwritten.
+- `src/data_dir.rs`: the data folder, which is `$SHAUN_DATA_DIR`, else `$XDG_DATA_HOME/shaun`, else `~/.local/share/shaun`.
+
+The project is the root of the git repository. Linked worktrees resolve to their main repository (`git rev-parse --git-common-dir`), so an agent in `.worktree/...` uses the same job sheet.
+
+## Environment variables
+
+- `SHAUN_DATA_DIR`: overrides the data folder.
+- `USE_BUILTIN_TEMPLATES`: when set, uses the built-in templates and leaves the data folder alone.
+- `SHAUN_IMAGE_NAME`: the executable name that templates tell the agent to run (`{{image-name}}`).
+- `CLAUDE_BRIEF_AGENT` and `CLAUDE_WORK_AGENT`: the model for `brief` and `start`.
+
+## Conventions
+
+- **Rebase, then squash-merge.** To merge a branch into `trunk`, first rebase it onto `trunk`, then squash it into a single commit. Never make a merge commit, so that `trunk` stays linear.
