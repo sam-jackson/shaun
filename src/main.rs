@@ -42,7 +42,11 @@ enum Command {
     },
 
     /// List the tasks on the job sheet
-    List,
+    List {
+        /// Print the tasks as a JSON array, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
 
     /// Brief shaun on a new task for analysis and breakdown by an agent
     Brief {
@@ -104,7 +108,8 @@ fn run(command: Command) -> io::Result<()> {
             })?;
             println!("Added task {}", task.id);
         }
-        Command::List => {
+        Command::List { json: true } => println!("{}", sheet.list_json()?),
+        Command::List { json: false } => {
             for task in sheet.list()? {
                 print!("{:>4}  {:<11}  {}", task.id, task.status, task.title);
                 if let Some(parent) = task.parent {

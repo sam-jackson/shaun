@@ -33,6 +33,11 @@ impl<R: TaskRepo> JobSheet<R> {
         self.repo.list()
     }
 
+    /// Every task as a JSON array, ordered by id, for other programs to read.
+    pub fn list_json(&self) -> io::Result<String> {
+        serde_json::to_string_pretty(&self.list()?).map_err(io::Error::other)
+    }
+
     /// The task with this id, or a `NotFound` error.
     pub fn get(&self, id: u64) -> io::Result<Task> {
         self.repo
@@ -224,6 +229,36 @@ mod tests {
         let err = sheet.start(task.id, PathBuf::from("/wt")).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert_eq!(sheet.get(task.id).unwrap().worktree, None);
+    }
+
+    #[test]
+    fn list_json_is_array_of_tasks_in_id_order() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let parent = sheet.add(new_task("parent", None)).unwrap();
+        let child = sheet.add(new_task("child", Some(parent.id))).unwrap();
+        sheet.set_status(child.id, Status::InProgress).unwrap();
+        sheet.add_note(child.id, "started".to_string()).unwrap();
+
+        let json: serde_json::Value = serde_json::from_str(&sheet.list_json().unwrap()).unwrap();
+        let tasks = json.as_array().unwrap();
+        assert_eq!(tasks.len(), 2);
+
+        assert_eq!(tasks[0]["id"], 1);
+        assert_eq!(tasks[0]["title"], "parent");
+        assert_eq!(tasks[0]["status"], "todo");
+        assert!(tasks[0].get("parent").is_none());
+
+        assert_eq!(tasks[1]["id"], 2);
+        assert_eq!(tasks[1]["status"], "in_progress");
+        assert_eq!(tasks[1]["parent"], 1);
+        assert_eq!(tasks[1]["notes"][0], "started");
+    }
+
+    #[test]
+    fn list_json_of_empty_sheet_is_empty_array() {
+        let sheet = JobSheet::new(MemRepo::default());
+
+        assert_eq!(sheet.list_json().unwrap(), "[]");
     }
 
     #[test]

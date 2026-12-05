@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Run herdr-app with its own home folder, .herdr-home in this repo, so that
+# testing mods and layouts leaves ~/.config/herdr-app untouched.
+#
+#   scripts/herdr-dev            open a window using .herdr-home
+#   scripts/herdr-dev status     any herdr-app subcommand, aimed at that window
+#   scripts/herdr-dev check <mod folder>
+#
+# Terminals and agents still come from herdr-core (hc), which is shared with
+# your normal herdr-app window.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export HERDR_APP_HOME="$repo_root/.herdr-home"
+mkdir -p "$HERDR_APP_HOME/mods" "$HERDR_APP_HOME/layouts"
+
+# Link each mod folder and layout in herdr/ into the home, so herdr-app runs
+# the repo's files and reloads them on save. Links are relative, so the repo
+# can move. A real file or folder already in the way is left alone.
+link() {
+  local source="$1" dest="$2"
+  if [[ -L "$dest" || ! -e "$dest" ]]; then
+    ln -sfn "$source" "$dest"
+  else
+    echo "herdr-dev: not linking $dest: a real file or folder is there" >&2
+  fi
+}
+
+shopt -s nullglob
+# Drop links left by mods and layouts since removed from herdr/.
+for dest in "$HERDR_APP_HOME"/mods/* "$HERDR_APP_HOME"/layouts/*; do
+  if [[ -L "$dest" && ! -e "$dest" ]]; then rm "$dest"; fi
+done
+for mod in "$repo_root"/herdr/mods/*/; do
+  name="$(basename "$mod")"
+  link "../../herdr/mods/$name" "$HERDR_APP_HOME/mods/$name"
+done
+for layout in "$repo_root"/herdr/layouts/*.json; do
+  name="$(basename "$layout")"
+  link "../../herdr/layouts/$name" "$HERDR_APP_HOME/layouts/$name"
+done
+
+# The shaun mod runs `shaun` unless shaun.json in the home names another
+# command. Here it is this checkout's own build, so the mod and the CLI
+# come from the same version, reading shaun-dev's job sheet (its data dir,
+# as scripts in ~/.local/bin/shaun-dev sets it). herdr-app's `exec` takes no
+# environment, so `env` sets it. Rewritten on every run.
+cargo build --quiet --manifest-path "$repo_root/Cargo.toml"
+python3 -I - "$HERDR_APP_HOME/shaun.json" "$repo_root/target/debug/shaun" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/shaun-dev" <<'EOF'
+import json, sys
+path, shaun, data_dir = sys.argv[1:]
+config = {"command": "env", "args": [f"SHAUN_DATA_DIR={data_dir}", shaun]}
+json.dump(config, open(path, "w"), indent=2)
+EOF
+
+# Start on the shaun layout, whose tab bar has the Tasks panel's button.
+# herdr-app keeps the shown layout as "layout" in shared.json.
+python3 -I - "$HERDR_APP_HOME/shared.json" <<'EOF'
+import json, os, sys
+path = sys.argv[1]
+shared = json.load(open(path)) if os.path.exists(path) else {}
+shared["layout"] = "shaun"
+json.dump(shared, open(path, "w"))
+EOF
+
+exec herdr-app "$@"

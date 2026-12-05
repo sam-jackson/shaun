@@ -1,0 +1,177 @@
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { appHome, checking, focused, home, layout, panes, props, readTextFile, spaces, theme, window } from "herdr";
+import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
+
+// shaun in herdr-app:
+//
+// - The Tasks panel, beside the terminals like Files and Changes: the job
+//   sheet of the focused terminal's folder. The shaun layout puts it in its
+//   panel stack, and the tab bar (shaun-tabs) has a Tasks button for it.
+// - A dialog for one task (props `{ task }`), opened by clicking a task in
+//   the panel.
+//
+// The panel reads tasks with `shaun list --json` in the focused terminal's
+// folder when it is shown, when that folder changes and every few seconds
+// after, so a change made with `shaun` shows within POLL_MS. Nothing here
+// writes to the job sheet.
+//
+// `<app home>/shaun.json` can name the command to run in place of `shaun`,
+// and arguments to put before shaun's own:
+// `{ "command": "env", "args": ["SHAUN_DATA_DIR=/data", "/path/to/shaun"] }`.
+// scripts/herdr-dev writes one naming its checkout's build and shaun-dev's
+// data dir.
+
+const POLL_MS = 3000;
+
+export default class Shaun extends View {
+  init(_props, cx) {
+    this.command = null; // { command, args }, read from shaun.json first
+    this.project = null; // { folder, machine } the tasks below are from
+    this.tasks = null; // null until the first load
+    this.error = null;
+    this.loading = false;
+    this.lastResult = null; // to skip redrawing when nothing changed
+
+    // `herdr-app check` runs init for real: don't run shaun there. A task's
+    // dialog shows the task it was given and runs nothing.
+    if (checking() || props()?.task) return;
+
+    cx.spawn(async (cx) => {
+      this.command = await readCommand();
+      this.refresh(cx);
+    });
+    // The panel stays alive while another panel is shown: poll only when
+    // it is the one showing.
+    cx.timer.every(POLL_MS, (cx) => {
+      if (window()?.visible === false || !panelShown()) return;
+      this.refresh(cx);
+    });
+  }
+
+  // Load the tasks of the current project.
+  refresh(cx) {
+    if (this.command === null) return;
+    const project = focusedProject();
+    if (!sameProject(project, this.project)) {
+      this.showProject(project);
+      cx.notify();
+    }
+    this.load(cx);
+  }
+
+  // Forget the tasks shown, ready for another project's.
+  showProject(project) {
+    this.project = project;
+    this.tasks = this.error = this.lastResult = null;
+  }
+
+  // Run shaun for this.project, unless a run is already under way.
+  load(cx) {
+    if (this.loading || this.project === null) return;
+    const project = this.project;
+
+    this.loading = true;
+    cx.spawn(async (cx) => {
+      const result = await loadTasks(this.command, project);
+      this.loading = false;
+      // The focus moved while loading: load the new project instead.
+      if (!sameProject(project, this.project)) {
+        this.load(cx);
+        return;
+      }
+
+      const key = JSON.stringify(result);
+      if (key === this.lastResult) return;
+      this.lastResult = key;
+      // On an error, keep showing the last tasks read, under the message.
+      if (result.tasks) this.tasks = result.tasks;
+      this.error = result.error ?? null;
+      cx.notify();
+    });
+  }
+
+  render(cx) {
+    const t = theme();
+    if (props()?.task) return taskDetails(t, props().task);
+
+    // Focus on a terminal in another folder loads its tasks straight away.
+    // No cx.notify() here: herdr doesn't allow it while rendering, and the
+    // reset state is drawn below anyway.
+    const project = focusedProject();
+    if (this.command !== null && !sameProject(project, this.project)) {
+      this.showProject(project);
+      this.load(cx);
+    }
+
+    // Headed like herdr's Changes panel: its name, how many open tasks, and
+    // the folder whose job sheet it shows.
+    const state = { tasks: this.tasks, error: this.error };
+    const bare = props()?.bare === true;
+    return v_flex().id("shaun-tasks").size_full().min_h(0).overflow_hidden()
+      .text_color(t.foreground).text_size(13)
+      .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
+      .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
+        .when(bare, (el) => el.text_size(12.5))
+        .when(!bare, (el) => el.border_b(1).border_color(t.border))
+        .child((bare ? div().font_medium() : div().font_semibold()).child("Tasks"))
+        .when(state.tasks !== null, (el) => el.child(
+          div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted)
+            .child(`${openTasks(state.tasks).length} open`)))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
+          .child(tilde(this.project?.folder))))
+      .child(taskList(t, state));
+  }
+}
+
+// The command to run for shaun, as `{ command, args }`: `command` and `args`
+// in `<app home>/shaun.json`, else plain "shaun".
+async function readCommand() {
+  const plain = { command: "shaun", args: [] };
+  try {
+    const text = await readTextFile(`${appHome()}/shaun.json`);
+    const config = text === null ? {} : JSON.parse(text);
+    if (typeof config.command !== "string" || config.command === "") return plain;
+    const args = Array.isArray(config.args) ? config.args.map(String) : [];
+    return { command: config.command, args };
+  } catch {
+    return plain;
+  }
+}
+
+// Where to run shaun. The panel follows focus, as herdr's Changes panel
+// does: the focused pane's folder, else herdr's focused terminal's (a
+// terminal shown in a layout block), else the space's folder, else home.
+function focusedProject() {
+  const space = spaces().find((s) => s.active);
+  const f = focused();
+  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  // A terminal in a layout block on another machine is named "<machine>/<id>".
+  const machine = f?.pane === null
+    ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null)
+    : space?.machine ?? null;
+  const folder = pane?.cwd || f?.cwd || space?.folder || (machine === null ? home() : undefined);
+  if (!folder && machine === null) return null;
+  return { folder, machine };
+}
+
+// Whether the Tasks panel is the one showing in the layout's panel stack.
+function panelShown() {
+  const panel = findNode(layout(), "panel");
+  const body = findNode(layout(), "panel-body");
+  return Boolean(panel && !panel.hidden && body?.active === "tasks");
+}
+
+function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function sameProject(a, b) {
+  return a?.folder === b?.folder && a?.machine === b?.machine;
+}
