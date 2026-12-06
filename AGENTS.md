@@ -21,7 +21,7 @@ SHAUN_DATA_DIR=/tmp/shaun-dev USE_BUILTIN_TEMPLATES=1 cargo run -- list
 
 - `src/main.rs`: the clap CLI (`add`, `list`, `brief`, `start`, `update`) and its dispatch.
 - `src/task.rs`: `Task`, `NewTask` and `Status`, which are serialised to JSON.
-- `src/jobsheet.rs`: `JobSheet<R: TaskRepo>`, which holds the rules for changing tasks (a parent must exist, a done task can't be started, and so on).
+- `src/jobsheet.rs`: `JobSheet<R: TaskRepo>`, which holds the rules for changing tasks (a parent must exist, a done task can't be started, and so on). A task's life is `todo` -> `in_progress` <-> `blocked` -> `review` -> `done`, with `review` -> `in_progress` when the client sends the work back. The agent sets `review` when it finishes; only the client sets `done`.
 - `src/repo/`: the `TaskRepo` trait for storage. `repo/fs` stores tasks as JSON files at `<data dir>/projects/<name>-<hash>/tasks/<id>.json`.
 - `src/brief.rs`: `shaun brief`, which renders the brief template and runs `claude` in this terminal.
 - `src/start.rs`: `shaun start`, which makes a git worktree under `.worktree/task-<id>-<slug>`, marks the task in progress, and runs `claude` there.

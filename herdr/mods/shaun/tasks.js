@@ -19,6 +19,7 @@ const TASK_STATUS = {
   todo: { label: "Todo", color: "idle" },
   in_progress: { label: "Working", color: "working" },
   blocked: { label: "Needs you", color: "blocked" },
+  review: { label: "Review", color: "blocked" },
   done: { label: "Done", color: "done" },
 };
 
@@ -51,9 +52,10 @@ export async function loadTasks({ command, args }, project) {
   }
 }
 
-// The order open tasks show in: what needs you first, then what's under
-// way, then what's still to do. Any other status comes last.
-const STATUS_ORDER = { blocked: 0, in_progress: 1, todo: 2 };
+// The order open tasks show in: what needs you first (blocked, and review
+// as the client's to accept), then what's under way, then what's still to
+// do. Any other status comes last.
+const STATUS_ORDER = { blocked: 0, review: 0, in_progress: 1, todo: 2 };
 
 /**
  * The tasks the panel shows: every task that isn't done, flat, by status
@@ -251,7 +253,7 @@ export function taskDetails(t, { task, project, command, overlay }) {
 }
 
 // Whether the dialog shows Start: every task but a done one (shaun start
-// refuses those), and only once the panel has read the project and the
+// refuses those; a review task resumes in its worktree), and only once the panel has read the project and the
 // command. A project on another machine has no button: a tab opened here
 // would not run there, so this first version doesn't offer one.
 function canStart(task, project, command) {

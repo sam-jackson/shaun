@@ -54,7 +54,10 @@ pub enum Status {
     /// Waiting on a decision or another task
     Blocked,
 
-    /// Finished
+    /// Finished by the agent, waiting for the client to accept it
+    Review,
+
+    /// Accepted by the client. Final.
     Done,
 }
 
@@ -64,6 +67,7 @@ impl fmt::Display for Status {
             Status::Todo => "todo",
             Status::InProgress => "in_progress",
             Status::Blocked => "blocked",
+            Status::Review => "review",
             Status::Done => "done",
         };
         // `pad` rather than `write_str`, so widths like `{:<11}` apply
@@ -82,4 +86,42 @@ pub struct NewTask {
 
     /// The task this is a sub-task of, if any
     pub parent: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::ValueEnum;
+
+    use super::*;
+
+    #[test]
+    fn review_serialises_as_review() {
+        let json = serde_json::to_string(&Status::Review).unwrap();
+        assert_eq!(json, "\"review\"");
+    }
+
+    #[test]
+    fn review_parses_from_json() {
+        let status: Status = serde_json::from_str("\"review\"").unwrap();
+        assert_eq!(status, Status::Review);
+    }
+
+    #[test]
+    fn review_parses_from_command_line() {
+        let status = Status::from_str("review", true).unwrap();
+        assert_eq!(status, Status::Review);
+    }
+
+    #[test]
+    fn review_displays_as_review() {
+        assert_eq!(Status::Review.to_string(), "review");
+        assert_eq!(format!("{:<8}|", Status::Review), "review  |");
+    }
+
+    #[test]
+    fn existing_done_task_still_loads() {
+        let json = r#"{"id": 3, "title": "Old", "body": "", "status": "done"}"#;
+        let task: Task = serde_json::from_str(json).unwrap();
+        assert_eq!(task.status, Status::Done);
+    }
 }

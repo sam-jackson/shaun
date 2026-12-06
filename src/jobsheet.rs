@@ -94,8 +94,8 @@ fn record_terminal(task: &mut Task, terminal: String) {
 
 /// Fail if a task can't be started, because it is done.
 ///
-/// Any other status can be started: a task in progress or blocked is
-/// resumed in its existing worktree.
+/// Any other status can be started: a task in progress, blocked or in
+/// review is resumed in its existing worktree.
 pub fn check_startable(task: &Task) -> io::Result<()> {
     if task.status == Status::Done {
         return Err(io::Error::new(
@@ -238,6 +238,17 @@ mod tests {
 
         let task = sheet.start(task.id, PathBuf::from("/wt"), None).unwrap();
         assert_eq!(task.status, Status::InProgress);
+    }
+
+    #[test]
+    fn start_resumes_task_in_review() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None), None).unwrap();
+        sheet.set_status(task.id, Status::Review).unwrap();
+
+        let task = sheet.start(task.id, PathBuf::from("/wt"), None).unwrap();
+        assert_eq!(task.status, Status::InProgress);
+        assert_eq!(task.worktree, Some(PathBuf::from("/wt")));
     }
 
     #[test]

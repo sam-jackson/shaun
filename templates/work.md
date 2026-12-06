@@ -20,4 +20,5 @@ Do the work described above. While you work:
   `{{image-name}} update {{id}} --status in_progress` and carry on.
 
 When the work is finished and committed, run
-`{{image-name}} update {{id}} --status done`, then stop.
+`{{image-name}} update {{id}} --status review`, then stop. Don't set `done`:
+the client does that once they have accepted the work.

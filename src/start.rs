@@ -2,7 +2,8 @@
 //!
 //! The work template (see [`crate::templates`]) tells the agent what the
 //! task is and how to report on it: notes while it works, `blocked` when
-//! it has a question for the client, and `done` when it has finished.
+//! it has a question for the client, and `review` when it has finished.
+//! Only the client sets `done`, once they accept the work.
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -348,7 +349,8 @@ mod tests {
     fn default_template_renders() {
         let template = include_str!("../templates/work.md");
         let message = render(template, &task(4, "Title"), "shaun").unwrap();
-        assert!(message.contains("shaun update 4 --status done"));
+        assert!(message.contains("shaun update 4 --status review"));
+        assert!(!message.contains("--status done"));
         assert!(!message.contains("{{"));
     }
 
