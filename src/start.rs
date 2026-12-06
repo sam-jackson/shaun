@@ -38,8 +38,9 @@ pub fn run<R: TaskRepo>(
     root: &Path,
     id: u64,
     worktree: Option<PathBuf>,
+    terminal: Option<String>,
 ) -> io::Result<()> {
-    let (task, path) = prepare(sheet, root, id, worktree)?;
+    let (task, path) = prepare(sheet, root, id, worktree, terminal)?;
     let template = templates::load(&data_dir::data_dir()?, templates::WORK)?;
     let message = render(&template, &task, &brief::image_name_from_env())?;
     println!("Starting task {id} in {}", path.display());
@@ -52,12 +53,13 @@ pub fn run<R: TaskRepo>(
 ///
 /// A task that is done is refused before git is touched, so it never gets
 /// a worktree. `worktree` overrides [`default_worktree`], and should be
-/// absolute.
+/// absolute. `terminal` is the herdr terminal the agent will run in, if any.
 pub fn prepare<R: TaskRepo>(
     sheet: &JobSheet<R>,
     root: &Path,
     id: u64,
     worktree: Option<PathBuf>,
+    terminal: Option<String>,
 ) -> io::Result<(Task, PathBuf)> {
     let task = sheet.get(id)?;
     jobsheet::check_startable(&task)?;
@@ -66,7 +68,7 @@ pub fn prepare<R: TaskRepo>(
     ensure_worktree(root, &path, &worktree_name(&task))?;
     // It exists now, so this tidies away any `..` in the path.
     let path = path.canonicalize()?;
-    let task = sheet.start(id, path.clone())?;
+    let task = sheet.start(id, path.clone(), terminal)?;
     Ok((task, path))
 }
 
@@ -263,6 +265,7 @@ mod tests {
             parent: None,
             notes: Vec::new(),
             worktree: None,
+            terminals: Vec::new(),
         }
     }
 
@@ -428,11 +431,14 @@ mod tests {
 
     fn add(sheet: &JobSheet<FsRepo>, title: &str) -> Task {
         sheet
-            .add(NewTask {
-                title: title.to_string(),
-                body: String::new(),
-                parent: None,
-            })
+            .add(
+                NewTask {
+                    title: title.to_string(),
+                    body: String::new(),
+                    parent: None,
+                },
+                None,
+            )
             .unwrap()
     }
 
@@ -444,7 +450,7 @@ mod tests {
         let sheet = sheet(data.path(), &root);
         let task = add(&sheet, "Fix it");
 
-        let (task, path) = prepare(&sheet, &root, task.id, None).unwrap();
+        let (task, path) = prepare(&sheet, &root, task.id, None, None).unwrap();
 
         assert_eq!(path, root.join(".worktree/task-1-fix-it"));
         assert_eq!(current_branch(&path), "task-1-fix-it");
@@ -461,7 +467,7 @@ mod tests {
         let task = add(&sheet, "Fix it");
 
         let given = root.join("sub/../elsewhere");
-        let (_, path) = prepare(&sheet, &root, task.id, Some(given)).unwrap();
+        let (_, path) = prepare(&sheet, &root, task.id, Some(given), None).unwrap();
 
         assert_eq!(path, root.join("elsewhere"));
         assert_eq!(current_branch(&path), "task-1-fix-it");
@@ -476,7 +482,7 @@ mod tests {
         let task = add(&sheet, "Fix it");
         sheet.set_status(task.id, Status::Done).unwrap();
 
-        let err = prepare(&sheet, &root, task.id, None).unwrap_err();
+        let err = prepare(&sheet, &root, task.id, None, None).unwrap_err();
 
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert!(!root.join(WORKTREE_DIR).exists());

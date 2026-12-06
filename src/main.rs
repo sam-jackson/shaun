@@ -1,5 +1,6 @@
 mod brief;
 mod data_dir;
+mod herdr;
 mod jobsheet;
 mod repo;
 mod start;
@@ -101,11 +102,14 @@ fn run(command: Command) -> io::Result<()> {
             body,
             parent,
         } => {
-            let task = sheet.add(NewTask {
-                title,
-                body,
-                parent,
-            })?;
+            let task = sheet.add(
+                NewTask {
+                    title,
+                    body,
+                    parent,
+                },
+                herdr::terminal_from_env(),
+            )?;
             println!("Added task {}", task.id);
         }
         Command::List { json: true } => println!("{}", sheet.list_json()?),
@@ -130,7 +134,7 @@ fn run(command: Command) -> io::Result<()> {
                 Some(path) => Some(env::current_dir()?.join(path)),
                 None => None,
             };
-            start::run(&sheet, &root, id, worktree)?;
+            start::run(&sheet, &root, id, worktree, herdr::terminal_from_env())?;
         }
         Command::Update { id, note, status } => {
             if note.is_none() && status.is_none() {

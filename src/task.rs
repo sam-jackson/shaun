@@ -29,6 +29,11 @@ pub struct Task {
     /// The git worktree the task is worked in, once it has been started
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<PathBuf>,
+
+    /// The herdr terminals dispatched to the task, oldest first, by the ID
+    /// herdr set in `$HC_TERMINAL_ID`, e.g. `t2q`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terminals: Vec<String>,
 }
 
 /// Where a task is in its life.

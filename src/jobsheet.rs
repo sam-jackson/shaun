@@ -15,8 +15,9 @@ impl<R: TaskRepo> JobSheet<R> {
         Self { repo }
     }
 
-    /// Add a task, checking that its parent exists.
-    pub fn add(&self, new: NewTask) -> io::Result<Task> {
+    /// Add a task, checking that its parent exists. `terminal` is the herdr
+    /// terminal adding it, if any, which is recorded on it.
+    pub fn add(&self, new: NewTask, terminal: Option<String>) -> io::Result<Task> {
         if let Some(parent) = new.parent
             && self.repo.get(parent)?.is_none()
         {
@@ -25,7 +26,12 @@ impl<R: TaskRepo> JobSheet<R> {
                 format!("parent task {parent} does not exist"),
             ));
         }
-        self.repo.add(new)
+        let mut task = self.repo.add(new)?;
+        if let Some(terminal) = terminal {
+            record_terminal(&mut task, terminal);
+            self.repo.save(&task)?;
+        }
+        Ok(task)
     }
 
     /// Every task, ordered by id.
@@ -62,14 +68,27 @@ impl<R: TaskRepo> JobSheet<R> {
     }
 
     /// Mark a task as started in `worktree`: record the worktree and set
-    /// the status to in progress. Fails if the task is done.
-    pub fn start(&self, id: u64, worktree: PathBuf) -> io::Result<Task> {
+    /// the status to in progress. `terminal` is the herdr terminal the agent
+    /// will run in, if any, which is recorded on it. Fails if the task is
+    /// done.
+    pub fn start(&self, id: u64, worktree: PathBuf, terminal: Option<String>) -> io::Result<Task> {
         let mut task = self.get(id)?;
         check_startable(&task)?;
         task.worktree = Some(worktree);
         task.status = Status::InProgress;
+        if let Some(terminal) = terminal {
+            record_terminal(&mut task, terminal);
+        }
         self.repo.save(&task)?;
         Ok(task)
+    }
+}
+
+/// Record that `terminal` was dispatched to `task`, unless it already was:
+/// each terminal is recorded once.
+fn record_terminal(task: &mut Task, terminal: String) {
+    if !task.terminals.contains(&terminal) {
+        task.terminals.push(terminal);
     }
 }
 
@@ -121,6 +140,7 @@ mod tests {
                 parent: new.parent,
                 notes: Vec::new(),
                 worktree: None,
+                terminals: Vec::new(),
             };
             tasks.push(task.clone());
             Ok(task)
@@ -145,8 +165,8 @@ mod tests {
     #[test]
     fn add_and_list() {
         let sheet = JobSheet::new(MemRepo::default());
-        sheet.add(new_task("first", None)).unwrap();
-        sheet.add(new_task("second", None)).unwrap();
+        sheet.add(new_task("first", None), None).unwrap();
+        sheet.add(new_task("second", None), None).unwrap();
 
         let titles: Vec<String> = sheet.list().unwrap().into_iter().map(|t| t.title).collect();
         assert_eq!(titles, ["first", "second"]);
@@ -155,9 +175,9 @@ mod tests {
     #[test]
     fn add_sub_task_of_existing_task() {
         let sheet = JobSheet::new(MemRepo::default());
-        let parent = sheet.add(new_task("parent", None)).unwrap();
+        let parent = sheet.add(new_task("parent", None), None).unwrap();
 
-        let child = sheet.add(new_task("child", Some(parent.id))).unwrap();
+        let child = sheet.add(new_task("child", Some(parent.id)), None).unwrap();
         assert_eq!(child.parent, Some(parent.id));
     }
 
@@ -165,7 +185,7 @@ mod tests {
     fn add_rejects_missing_parent() {
         let sheet = JobSheet::new(MemRepo::default());
 
-        let err = sheet.add(new_task("orphan", Some(7))).unwrap_err();
+        let err = sheet.add(new_task("orphan", Some(7)), None).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert!(sheet.list().unwrap().is_empty());
     }
@@ -173,7 +193,7 @@ mod tests {
     #[test]
     fn add_note_appends_and_saves() {
         let sheet = JobSheet::new(MemRepo::default());
-        let task = sheet.add(new_task("first", None)).unwrap();
+        let task = sheet.add(new_task("first", None), None).unwrap();
 
         sheet.add_note(task.id, "one".to_string()).unwrap();
         let updated = sheet.add_note(task.id, "two".to_string()).unwrap();
@@ -185,7 +205,7 @@ mod tests {
     #[test]
     fn set_status_saves() {
         let sheet = JobSheet::new(MemRepo::default());
-        let task = sheet.add(new_task("first", None)).unwrap();
+        let task = sheet.add(new_task("first", None), None).unwrap();
 
         sheet.set_status(task.id, Status::Blocked).unwrap();
         assert_eq!(sheet.get(task.id).unwrap().status, Status::Blocked);
@@ -202,9 +222,9 @@ mod tests {
     #[test]
     fn start_records_worktree_and_status() {
         let sheet = JobSheet::new(MemRepo::default());
-        let task = sheet.add(new_task("first", None)).unwrap();
+        let task = sheet.add(new_task("first", None), None).unwrap();
 
-        sheet.start(task.id, PathBuf::from("/wt")).unwrap();
+        sheet.start(task.id, PathBuf::from("/wt"), None).unwrap();
         let task = sheet.get(task.id).unwrap();
         assert_eq!(task.status, Status::InProgress);
         assert_eq!(task.worktree, Some(PathBuf::from("/wt")));
@@ -213,20 +233,22 @@ mod tests {
     #[test]
     fn start_resumes_blocked_task() {
         let sheet = JobSheet::new(MemRepo::default());
-        let task = sheet.add(new_task("first", None)).unwrap();
+        let task = sheet.add(new_task("first", None), None).unwrap();
         sheet.set_status(task.id, Status::Blocked).unwrap();
 
-        let task = sheet.start(task.id, PathBuf::from("/wt")).unwrap();
+        let task = sheet.start(task.id, PathBuf::from("/wt"), None).unwrap();
         assert_eq!(task.status, Status::InProgress);
     }
 
     #[test]
     fn start_rejects_done_task() {
         let sheet = JobSheet::new(MemRepo::default());
-        let task = sheet.add(new_task("first", None)).unwrap();
+        let task = sheet.add(new_task("first", None), None).unwrap();
         sheet.set_status(task.id, Status::Done).unwrap();
 
-        let err = sheet.start(task.id, PathBuf::from("/wt")).unwrap_err();
+        let err = sheet
+            .start(task.id, PathBuf::from("/wt"), None)
+            .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert_eq!(sheet.get(task.id).unwrap().worktree, None);
     }
@@ -234,8 +256,8 @@ mod tests {
     #[test]
     fn list_json_is_array_of_tasks_in_id_order() {
         let sheet = JobSheet::new(MemRepo::default());
-        let parent = sheet.add(new_task("parent", None)).unwrap();
-        let child = sheet.add(new_task("child", Some(parent.id))).unwrap();
+        let parent = sheet.add(new_task("parent", None), None).unwrap();
+        let child = sheet.add(new_task("child", Some(parent.id)), None).unwrap();
         sheet.set_status(child.id, Status::InProgress).unwrap();
         sheet.add_note(child.id, "started".to_string()).unwrap();
 
@@ -259,6 +281,73 @@ mod tests {
         let sheet = JobSheet::new(MemRepo::default());
 
         assert_eq!(sheet.list_json().unwrap(), "[]");
+    }
+
+    fn id(terminal: &str) -> Option<String> {
+        Some(terminal.to_string())
+    }
+
+    #[test]
+    fn add_from_terminal_records_it() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let parent = sheet.add(new_task("parent", None), None).unwrap();
+
+        let child = sheet
+            .add(new_task("child", Some(parent.id)), id("t2p"))
+            .unwrap();
+
+        assert_eq!(child.terminals, ["t2p"]);
+        assert_eq!(sheet.get(child.id).unwrap().terminals, ["t2p"]);
+    }
+
+    #[test]
+    fn add_outside_herdr_records_no_terminal() {
+        let sheet = JobSheet::new(MemRepo::default());
+
+        let task = sheet.add(new_task("first", None), None).unwrap();
+        assert!(sheet.get(task.id).unwrap().terminals.is_empty());
+    }
+
+    #[test]
+    fn start_from_terminal_appends_it() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None), id("t2p")).unwrap();
+
+        sheet
+            .start(task.id, PathBuf::from("/wt"), id("t2q"))
+            .unwrap();
+        sheet
+            .start(task.id, PathBuf::from("/wt"), id("t3a"))
+            .unwrap();
+
+        assert_eq!(sheet.get(task.id).unwrap().terminals, ["t2p", "t2q", "t3a"]);
+    }
+
+    #[test]
+    fn same_terminal_is_recorded_once() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None), id("t2q")).unwrap();
+
+        sheet
+            .start(task.id, PathBuf::from("/wt"), id("t2q"))
+            .unwrap();
+        sheet.set_status(task.id, Status::Blocked).unwrap();
+        sheet
+            .start(task.id, PathBuf::from("/wt"), id("t2q"))
+            .unwrap();
+
+        assert_eq!(sheet.get(task.id).unwrap().terminals, ["t2q"]);
+    }
+
+    #[test]
+    fn list_json_includes_terminals() {
+        let sheet = JobSheet::new(MemRepo::default());
+        sheet.add(new_task("first", None), id("t9")).unwrap();
+        sheet.add(new_task("second", None), None).unwrap();
+
+        let json: serde_json::Value = serde_json::from_str(&sheet.list_json().unwrap()).unwrap();
+        assert_eq!(json[0]["terminals"], serde_json::json!(["t9"]));
+        assert!(json[1].get("terminals").is_none());
     }
 
     #[test]

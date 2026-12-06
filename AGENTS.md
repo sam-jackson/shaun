@@ -26,6 +26,7 @@ SHAUN_DATA_DIR=/tmp/shaun-dev USE_BUILTIN_TEMPLATES=1 cargo run -- list
 - `src/brief.rs`: `shaun brief`, which renders the brief template and runs `claude` in this terminal.
 - `src/start.rs`: `shaun start`, which makes a git worktree under `.worktree/task-<id>-<slug>`, marks the task in progress, and runs `claude` there.
 - `src/templates.rs` and `templates/*.md`: the agent prompts. They are built into the binary and copied to `<data dir>/templates/` when missing. A file that is already there is never overwritten.
+- `src/herdr.rs`: reads `$HC_TERMINAL_ID`, the herdr terminal shaun runs in. `add` and `start` record it on the task's `terminals` list.
 - `src/data_dir.rs`: the data folder, which is `$SHAUN_DATA_DIR`, else `$XDG_DATA_HOME/shaun`, else `~/.local/share/shaun`.
 
 The project is the root of the git repository. Linked worktrees resolve to their main repository (`git rev-parse --git-common-dir`), so an agent in `.worktree/...` uses the same job sheet.
@@ -35,6 +36,7 @@ The project is the root of the git repository. Linked worktrees resolve to their
 - `SHAUN_DATA_DIR`: overrides the data folder.
 - `USE_BUILTIN_TEMPLATES`: when set, uses the built-in templates and leaves the data folder alone.
 - `SHAUN_IMAGE_NAME`: the executable name that templates tell the agent to run (`{{image-name}}`).
+- `HC_TERMINAL_ID`: set by herdr. When it is set and not empty, `add` and `start` record the terminal on the task.
 - `CLAUDE_BRIEF_AGENT` and `CLAUDE_WORK_AGENT`: the model for `brief` and `start`.
 
 ## Conventions

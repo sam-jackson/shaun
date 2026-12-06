@@ -12,6 +12,9 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 // - A dialog for one task (props `{ task, project, command }`), opened by
 //   clicking a task in the panel. Its Start button opens a new herdr tab in
 //   the project's folder running `shaun start <id>`, then closes the dialog.
+// - Under each task, in the panel and its dialog, the herdr agents
+//   dispatched to it that are still live (see liveAgents in tasks.js).
+//   Clicking one goes to it.
 // - A "New brief" button in the panel's header, opening a dialog (props
 //   `{ brief, command, project }`) for a brief. Submitting it starts
 //   `shaun brief` in a new terminal in the project's folder. See brief.js.

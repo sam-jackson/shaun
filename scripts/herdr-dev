@@ -41,16 +41,26 @@ for layout in "$repo_root"/herdr/layouts/*.json; do
 done
 
 # The shaun mod runs `shaun` unless shaun.json in the home names another
-# command. Here it is this checkout's own build, so the mod and the CLI
-# come from the same version, reading shaun-dev's job sheet (its data dir,
-# as scripts in ~/.local/bin/shaun-dev sets it). herdr-app's `exec` takes no
+# command. Here it is this checkout's debug build, target/debug/shaun, with
+# the environment ~/.local/bin/shaun-dev sets: shaun-dev's data dir,
+# built-in templates and Haiku agents. SHAUN_IMAGE_NAME is the debug build's
+# path, so the agents shaun runs call that same build, and they inherit the
+# rest of this environment from shaun. herdr-app's `exec` takes no
 # environment, so `env` sets it. Rewritten on every run.
 cargo build --quiet --manifest-path "$repo_root/Cargo.toml"
 python3 -I - "$HERDR_APP_HOME/shaun.json" "$repo_root/target/debug/shaun" \
-  "${XDG_DATA_HOME:-$HOME/.local/share}/shaun-dev" <<'EOF'
+  "${XDG_DATA_HOME:-$HOME/.local/share}/shaun-dev" \
+  "${CLAUDE_BRIEF_AGENT:-haiku}" "${CLAUDE_WORK_AGENT:-haiku}" <<'EOF'
 import json, sys
-path, shaun, data_dir = sys.argv[1:]
-config = {"command": "env", "args": [f"SHAUN_DATA_DIR={data_dir}", shaun]}
+path, shaun, data_dir, brief_agent, work_agent = sys.argv[1:]
+config = {"command": "env", "args": [
+    f"SHAUN_DATA_DIR={data_dir}",
+    f"SHAUN_IMAGE_NAME={shaun}",
+    "USE_BUILTIN_TEMPLATES=1",
+    f"CLAUDE_BRIEF_AGENT={brief_agent}",
+    f"CLAUDE_WORK_AGENT={work_agent}",
+    shaun,
+]}
 json.dump(config, open(path, "w"), indent=2)
 EOF
 

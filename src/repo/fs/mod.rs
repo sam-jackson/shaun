@@ -105,6 +105,7 @@ impl TaskRepo for FsRepo {
             parent: new.parent,
             notes: Vec::new(),
             worktree: None,
+            terminals: Vec::new(),
         };
         self.save(&task)?;
         Ok(task)
@@ -205,5 +206,27 @@ mod tests {
         let loaded = repo.get(task.id).unwrap().unwrap();
         assert_eq!(loaded.status, Status::InProgress);
         assert_eq!(loaded.notes, vec!["started".to_string()]);
+    }
+
+    #[test]
+    fn task_file_without_terminals_loads_and_saves_without_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = repo_in(&tmp);
+        let task = repo.add(new_task("first")).unwrap();
+        let path = tmp.path().join("project/tasks/1.json");
+        // A task file from before terminals were recorded.
+        fs::write(
+            &path,
+            r#"{"id":1,"title":"first","body":"b","status":"todo"}"#,
+        )
+        .unwrap();
+
+        let loaded = repo.get(task.id).unwrap().unwrap();
+        assert!(loaded.terminals.is_empty());
+
+        repo.save(&loaded).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(saved.get("terminals").is_none());
     }
 }

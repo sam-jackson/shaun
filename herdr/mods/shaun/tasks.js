@@ -1,11 +1,16 @@
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { Button, v_flex, h_flex, TextView } from "gpui-base";
-import { closeOverlay, exec, home, openOverlay, props, run } from "herdr";
+import { agents, closeOverlay, exec, home, openOverlay, panes, run, terminals } from "herdr";
 
 // The Tasks panel's list and a task's dialog: the project's job sheet, read
 // with `shaun list --json`. The mod never writes the job sheet: shaun does.
 // The dialog's Start button opens a herdr tab running `shaun start <id>`,
 // which makes or reuses the task's worktree and runs an agent in it.
+//
+// Under each task are the herdr agents dispatched to it that herdr can
+// still find: shaun records the terminal of each (`terminals` on the task)
+// when it adds or starts the task, and herdr says which of those are live.
+// Their lines come from herdr's live state on each render, not the poll.
 
 // How each task status shows: its label, and the theme colour of its dot.
 // Where a task status matches an agent status, it uses herdr's label and
@@ -79,6 +84,75 @@ export function taskList(t, { tasks, error, project, command }) {
     .children(rows.map((task) => taskRow(t, task, project, command)));
 }
 
+// How each herdr agent status shows, as herdr's own lists label them.
+const AGENT_STATUS = {
+  working: { label: "Working", color: "working" },
+  blocked: { label: "Needs you", color: "blocked" },
+  done: { label: "Done", color: "done" },
+  idle: { label: "Idle", color: "idle" },
+};
+
+/**
+ * The live herdr terminals recorded on a task, in recorded order, as
+ * `{ address, program, name, status, agent, pane }`. `machine` is the
+ * project's machine (null for this computer): a task there records bare
+ * IDs such as "t7", which herdr names "<machine>/t7". A terminal herdr
+ * doesn't list as live (it ended, or is unknown) is left out.
+ */
+export function liveAgents(task, machine) {
+  const ids = Array.isArray(task.terminals) ? task.terminals : [];
+  if (ids.length === 0) return [];
+  const live = new Map(terminals().filter((t) => t.state === "live").map((t) => [t.address, t]));
+  const listed = new Map(agents().map((a) => [a.address, a]));
+  const shown = new Set(panes().map((p) => p.terminal).filter(Boolean));
+
+  const seen = new Set();
+  return ids.flatMap((id) => {
+    const address = machine && !String(id).includes("/") ? `${machine}/${id}` : String(id);
+    const term = live.get(address);
+    if (!term || seen.has(address)) return [];
+    seen.add(address);
+    const agent = listed.get(address);
+    const raw = agent?.status ?? term.status ?? null;
+    // A terminal's raw "error" needs the person, as herdr's Agents list has it.
+    const status = raw === "error" ? "blocked" : raw;
+    return [{
+      address,
+      program: agent?.program ?? term.program ?? null,
+      name: agent?.title || agent?.pane_name || agent?.tab_name || term.name
+        || agent?.program?.name || term.program?.name || address,
+      status: AGENT_STATUS[status] ? status : null,
+      agent: Boolean(agent),
+      pane: Boolean(agent) || shown.has(address),
+    }];
+  });
+}
+
+// Go to an agent: focus it, giving it a pane first if it has none (one run
+// in the background, say). A live terminal that isn't an agent (its agent
+// has exited) gets its pane focused.
+function focusAgent(a) {
+  if (!a.pane) run("terminal.keep", { terminal: a.address });
+  else if (a.agent) run("agent.focus", { terminal: a.address });
+  else run("pane.focus", { terminal: a.address });
+}
+
+// One agent's line: its program's icon, its name and its herdr status.
+function agentLine(t, id, a, onClick) {
+  const program = a.program;
+  const status = a.status ? AGENT_STATUS[a.status] : null;
+  return h_flex().id(id).px(8).py(4).gap(8).items_center().rounded(6).text_size(12.5)
+    .cursor_pointer().hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
+    .when(Boolean(program?.icon), (el) => el.child(div().flex_none().child(program.tint
+      ? svg(program.icon).size(14).text_color(t.muted)
+      : image(program.icon).w(14).h(14))))
+    .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(a.name))
+    .when(status !== null, (el) => el.child(h_flex().gap(6).items_center().flex_none()
+      .child(div().size(8).rounded_full().bg(t[status.color] ?? t.dim))
+      .child(div().text_size(11.5).text_color(t.muted).child(status.label))));
+}
+
 function statusOf(task) {
   return TASK_STATUS[task.status] ?? { label: String(task.status), color: "unknown" };
 }
@@ -90,17 +164,27 @@ function statusBadge(t, task) {
     .child(div().text_size(11.5).text_color(t.muted).child(status.label));
 }
 
+// A task's row, and under it a line for each of its live agents. A task
+// with none is just the row.
 function taskRow(t, task, project, command) {
-  return h_flex().id(`task-${task.id}`).px(8).py(6).gap(10).items_center().rounded(6)
+  const row = h_flex().id(`task-${task.id}`).px(8).py(6).gap(10).items_center().rounded(6)
     .cursor_pointer().hover((s) => s.bg(t.hover))
     .on_click(() => openTask(task, project, command))
     .child(div().min_w(24).flex_none().text_color(t.dim).child(String(task.id)))
     .child(div().flex_1().min_w(0).truncate().child(task.title))
     .child(statusBadge(t, task));
+  const live = liveAgents(task, project?.machine ?? null);
+  if (live.length === 0) return row;
+  // Indented past the id column, so the lines sit under the title.
+  return v_flex().id(`task-${task.id}-group`).flex_none()
+    .child(row)
+    .child(v_flex().pl(26).children(live.map((a) =>
+      agentLine(t, `task-${task.id}-agent-${a.address}`, a, () => focusAgent(a)))));
 }
 
-// Show a task in a dialog: this mod again, given the task to show and the
-// project and command its Start button needs.
+// Show a task in a dialog: this mod again, given the task to show, the
+// project and command its Start button needs, and the project's machine
+// to find its agents on.
 function openTask(task, project, command) {
   openOverlay({
     mod: "shaun",
@@ -112,9 +196,11 @@ function openTask(task, project, command) {
 }
 
 /**
- * The dialog for one task: its title, status, where it sits, its full text
- * and its notes. Esc or the close button shuts it. Its Start button (see
- * canStart) runs `shaun start <id>` in a new tab.
+ * The dialog for one task: its title, status, where it sits, its full text,
+ * its live agents and its notes. Esc or the close button shuts it. Its Start
+ * button (see canStart) runs `shaun start <id>` in a new tab. The task is a
+ * snapshot from when it was opened; its agents are looked up live, so their
+ * status stays current.
  */
 export function taskDetails(t, { task, project, command, overlay }) {
   const facts = [
@@ -122,6 +208,7 @@ export function taskDetails(t, { task, project, command, overlay }) {
     task.worktree ? `Worktree ${tilde(task.worktree)}` : null,
   ].filter(Boolean);
   const notes = task.notes ?? [];
+  const live = liveAgents(task, project?.machine ?? null);
 
   return v_flex().id("task-details").size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(13)
     .child(
@@ -148,6 +235,13 @@ export function taskDetails(t, { task, project, command, overlay }) {
     .child(
       v_flex().id("task-text").flex_1().min_h(0).px(18).py(14).gap(14).overflow_y_scrollbar()
         .child(markdown(t, "task-body", task.body, "No description."))
+        .when(live.length > 0, (el) => el.child(
+          v_flex().gap(4)
+            .child(div().text_size(11.5).font_semibold().text_color(t.muted).child("Agents"))
+            .children(live.map((a) => agentLine(t, `agent-${a.address}`, a, () => {
+              focusAgent(a);
+              closeOverlay(overlay);
+            })))))
         .when(notes.length > 0, (el) => el.child(
           v_flex().gap(8)
             .child(div().text_size(11.5).font_semibold().text_color(t.muted).child("Notes"))
