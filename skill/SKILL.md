@@ -1,0 +1,76 @@
+---
+name: shaun
+description: Use the shaun CLI, a foreman for AI agents that keeps a job sheet of tasks per git repository. Use when the user mentions shaun, the job sheet, or its tasks (adding, listing, showing, briefing, starting, landing or updating a task, or reporting progress on one).
+---
+
+# shaun
+
+shaun is a foreman for AI agents. The roles:
+
+- **The client** (the user) sets the direction and accepts the work.
+- **The foreman** (shaun) briefs agents and keeps the job sheet.
+- **The crew** (agents such as you) does the work, and asks the client directly when unsure.
+
+The job sheet is a list of tasks. Tasks belong to the project, which is the
+git repository shaun is run in. A linked worktree (such as a task's
+`.worktree/t-<id>-<slug>`) uses its main repository's job sheet, so every
+command works the same from any worktree of the repository.
+
+## Statuses
+
+`todo` -> `in_progress` <-> `blocked` -> `review` -> `done`, and
+`review` -> `in_progress` when the client sends the work back.
+
+- `todo`: not started yet.
+- `in_progress`: an agent is working on it.
+- `blocked`: waiting on a decision or another task.
+- `review`: the agent has finished and committed; waiting for the client.
+- `done`: accepted. Final: a done task can't be started again.
+
+An agent sets `review` when it finishes. **Never set `done`**: only the client
+does, or the landing agent that `shaun land` runs.
+
+## Commands
+
+Reading and changing the job sheet (safe for you to run):
+
+- `shaun add "<title>" --body "<specification>"`: add a fully specified `todo` task.
+- `shaun list [--json]`: list the tasks (id, status, title).
+- `shaun show <id> [--json]`: one task in full: title, status, worktree, terminals, body, notes.
+- `shaun update <id> [--title T] [--body B] [--note N] [--status S]`: change a task. At least one flag; `S` is one of `todo`, `in_progress`, `blocked`, `review`, `done`. `--note` adds a note; the others replace.
+- `shaun tools [--json]`: list the tools `shaun tool` can run (e.g. `git-diff`, `bash`, `claude`).
+- `shaun start <id> --prepare [--worktree <path>]`: make (or reuse) the task's git worktree, mark it `in_progress`, and print the worktree's path, without running an agent.
+
+To read tasks, use `shaun list --json` and `shaun show <id> --json` (a task is
+a JSON object; `list --json` gives an array of them) rather than parsing the
+text output.
+
+Interactive commands: these run a program (`claude`, or a tool) in the
+current terminal and wait for it, so **don't run them yourself**. Tell the
+client the command to run instead:
+
+- `shaun brief "<description>"`: add a `todo` task with the description as its body, then run `claude` to ask questions and write its specification.
+- `shaun start <id> [--worktree <path>]`: make or reuse the task's worktree (default `.worktree/t-<id>-<slug>`), mark it `in_progress`, and run `claude` there on the task. Fails on a `done` task.
+- `shaun land <id>`: run `claude` in the task's worktree to rebase its branch onto the main worktree's branch, squash it into one commit there, and mark the task `done`. Needs a task that was started and is not `todo` or `done`.
+- `shaun tool <id> <name>`: run a tool (see `shaun tools`) in the task's worktree.
+
+Setup (run once, outside any project):
+
+- `shaun install`: run both installs below.
+- `shaun install herdr`: install shaun's herdr-app mods and layout into `$HERDR_APP_HOME` (default `~/.config/herdr-app`), replacing any already there.
+- `shaun install claude`: install this skill into `~/.claude/skills/shaun/` (or `$CLAUDE_CONFIG_DIR/skills/shaun/`), replacing any already there.
+
+## Working on a task
+
+When you are working on a task (say task 12):
+
+- Record progress: `shaun update 12 --note "<what you did>"`.
+- Need a decision: `shaun update 12 --status blocked --note "<your question>"`, then ask the client directly. Once answered: `shaun update 12 --status in_progress`, and carry on.
+- Found more work: `shaun add "<title>" --body "<specification>"`.
+- Finished and committed: `shaun update 12 --status review`, then stop.
+
+## Environment variables
+
+- `SHAUN_DATA_DIR`: where the job sheets and templates are kept (default `$XDG_DATA_HOME/shaun`, else `~/.local/share/shaun`).
+- `CLAUDE_BRIEF_AGENT`: the model `shaun brief` runs `claude` with (e.g. `opus`).
+- `CLAUDE_WORK_AGENT`: the model `shaun start` and `shaun land` run `claude` with.

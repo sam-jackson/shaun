@@ -1,8 +1,10 @@
 mod agent;
 mod brief;
+mod claude;
 mod data_dir;
 mod git;
 mod herdr;
+mod install;
 mod jobsheet;
 mod land;
 mod repo;
@@ -131,22 +133,23 @@ enum Command {
         status: Option<Status>,
     },
 
-    /// Set up shaun's herdr-app integration
-    Herdr {
+    /// Install shaun's integrations, replacing any already there: all of
+    /// them, or the one named
+    Install {
         #[command(subcommand)]
-        command: HerdrCommand,
+        target: Option<InstallTarget>,
     },
 }
 
 #[derive(Subcommand)]
-enum HerdrCommand {
+enum InstallTarget {
     /// Install shaun's mods and layout into herdr-app's home folder
     /// ($HERDR_APP_HOME, else ~/.config/herdr-app)
-    Install {
-        /// Write over a shaun mod or layout already there, losing any edits
-        #[arg(long)]
-        force: bool,
-    },
+    Herdr,
+
+    /// Install the shaun skill into Claude's skills folder
+    /// ($CLAUDE_CONFIG_DIR/skills/shaun, else ~/.claude/skills/shaun)
+    Claude,
 }
 
 fn main() -> ExitCode {
@@ -163,8 +166,8 @@ fn main() -> ExitCode {
 fn run(command: Command) -> io::Result<ExitCode> {
     // Commands that work outside a project.
     let command = match command {
-        Command::Herdr { command } => {
-            run_herdr(command)?;
+        Command::Install { target } => {
+            run_install(target)?;
             return Ok(ExitCode::SUCCESS);
         }
         Command::Tools { json: true } => {
@@ -257,30 +260,63 @@ fn run(command: Command) -> io::Result<ExitCode> {
             }
             println!("Updated task {id}");
         }
-        Command::Herdr { .. } | Command::Tools { .. } => {
+        Command::Install { .. } | Command::Tools { .. } => {
             unreachable!("handled before the project is opened")
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_herdr(command: HerdrCommand) -> io::Result<()> {
-    match command {
-        HerdrCommand::Install { force } => {
+/// Install one integration, or every one when `target` is `None`.
+fn run_install(target: Option<InstallTarget>) -> io::Result<()> {
+    match target {
+        Some(target) => install_one(target),
+        None => {
+            install_one(InstallTarget::Herdr)?;
+            install_one(InstallTarget::Claude)
+        }
+    }
+}
+
+fn install_one(target: InstallTarget) -> io::Result<()> {
+    match target {
+        InstallTarget::Herdr => {
             let home = herdr::app_home()?;
-            let done = herdr::install(&home, force)?;
-            println!("herdr-app home: {}", home.display());
-            for installed in &done {
-                match installed {
-                    herdr::Installed::Added(path) => println!("  added     {path}"),
-                    herdr::Installed::Replaced(path) => println!("  replaced  {path}"),
-                    herdr::Installed::Kept(path) => {
-                        println!("  kept      {path} (already there; --force replaces it)")
-                    }
-                }
-            }
+            let done = herdr::install(&home)?;
+            install::print(&home, &done);
             println!("Switch herdr-app to the shaun layout to see the Tasks panel.");
+        }
+        InstallTarget::Claude => {
+            let config = claude::config_dir()?;
+            let done = claude::install(&config)?;
+            install::print(&config, &[done]);
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn skill_mentions_every_subcommand() {
+        // So the skill can't fall behind the CLI silently.
+        let cli = Cli::command();
+        let mut missing = Vec::new();
+        for command in cli.get_subcommands() {
+            let mut names = vec![format!("shaun {}", command.get_name())];
+            for sub in command.get_subcommands() {
+                names.push(format!("shaun {} {}", command.get_name(), sub.get_name()));
+            }
+            for name in names {
+                if !claude::SKILL.contains(&format!("`{name}")) {
+                    missing.push(name);
+                }
+            }
+        }
+        assert!(missing.is_empty(), "SKILL.md doesn't mention {missing:?}");
+    }
 }

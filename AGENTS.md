@@ -19,7 +19,7 @@ SHAUN_DATA_DIR=/tmp/shaun-dev USE_BUILTIN_TEMPLATES=1 cargo run -- list
 
 ## Layout
 
-- `src/main.rs`: the clap CLI (`add`, `list`, `show`, `brief`, `start`, `land`, `update`, `tools`, `tool`, `herdr install`) and its dispatch. `update <id>` takes any of `--title`, `--body`, `--note` and `--status`.
+- `src/main.rs`: the clap CLI (`add`, `list`, `show`, `brief`, `start`, `land`, `update`, `tools`, `tool`, `install [herdr|claude]`) and its dispatch. `install` with no target installs both. `update <id>` takes any of `--title`, `--body`, `--note` and `--status`.
 - `src/show.rs`: `shaun show <id>`, which prints one task in full: id, title and status; worktree and terminals when set; the body verbatim; then the notes, numbered oldest first. `show <id> --json` prints the task as one JSON object (`JobSheet::get_json`), the same shape as an element of `list --json`. It only reads: it records no terminal.
 - `src/task.rs`: `Task`, `NewTask` and `Status`, which are serialised to JSON.
 - `src/jobsheet.rs`: `JobSheet<R: TaskRepo>`, which holds the rules for changing tasks (a done task can't be started, and so on). A task's life is `todo` -> `in_progress` <-> `blocked` -> `review` -> `done`, with `review` -> `in_progress` when the client sends the work back. The agent sets `review` when it finishes. `done` is set by the client, or by the landing agent that `shaun land` runs, since running it is the client accepting the work.
@@ -32,7 +32,9 @@ SHAUN_DATA_DIR=/tmp/shaun-dev USE_BUILTIN_TEMPLATES=1 cargo run -- list
 - `src/agent.rs`: runs `claude` in a folder, with the model from `$CLAUDE_WORK_AGENT`.
 - `src/git.rs`: runs git, returning its output.
 - `src/testing.rs`: helpers for tests (a temporary repository, a job sheet).
-- `src/herdr.rs`: reads `$HC_TERMINAL_ID`, the herdr terminal shaun runs in. `add`, `brief`, `start`, `land` and `tool` record it on the task's `terminals` list. It also holds `shaun herdr install`, which copies the mods and layout in `herdr/` (built into the binary) into herdr-app's home. A mod or layout already there is kept unless `--force` is passed. A new file under `herdr/` must be added to `PIECES`, and a test checks that it is.
+- `src/herdr.rs`: reads `$HC_TERMINAL_ID`, the herdr terminal shaun runs in. `add`, `brief`, `start`, `land` and `tool` record it on the task's `terminals` list. It also holds `shaun install herdr`, which copies the mods and layout in `herdr/` (built into the binary) into herdr-app's home, writing over any already there (files of the user's own in a mod folder are left). A new file under `herdr/` must be added to `PIECES`, and a test checks that it is.
+- `src/install.rs`: what `shaun install <target>` did (`Installed`: added or replaced), printing it, and writing a file with its folders.
+- `src/claude.rs` and `skill/SKILL.md`: `shaun install claude`, which writes the shaun skill (built into the binary) to `$CLAUDE_CONFIG_DIR/skills/shaun/SKILL.md`, else `~/.claude/skills/shaun/SKILL.md`, replacing any already there. The skill teaches a Claude session to use shaun, with the literal name `shaun` (it isn't rendered like the templates). A test checks it mentions every subcommand clap defines as `` `shaun <name> ``, so a new or renamed subcommand must be added to it.
 - `src/data_dir.rs`: the data folder, which is `$SHAUN_DATA_DIR`, else `$XDG_DATA_HOME/shaun`, else `~/.local/share/shaun`.
 
 The project is the root of the git repository. Linked worktrees resolve to their main repository (`git rev-parse --git-common-dir`), so an agent in `.worktree/...` uses the same job sheet.
@@ -43,7 +45,8 @@ The project is the root of the git repository. Linked worktrees resolve to their
 - `USE_BUILTIN_TEMPLATES`: when set, uses the built-in templates and leaves the data folder alone.
 - `SHAUN_IMAGE_NAME`: the executable name that templates tell the agent to run (`{{image-name}}`).
 - `HC_TERMINAL_ID`: set by herdr. When it is set and not empty, `add`, `brief`, `start`, `land` and `tool` record the terminal on the task.
-- `HERDR_APP_HOME`: herdr-app's home folder, where `herdr install` writes (default `~/.config/herdr-app`).
+- `HERDR_APP_HOME`: herdr-app's home folder, where `install herdr` writes (default `~/.config/herdr-app`).
+- `CLAUDE_CONFIG_DIR`: Claude's config folder, where `install claude` writes (default `~/.claude`).
 - `CLAUDE_BRIEF_AGENT` and `CLAUDE_WORK_AGENT`: the model for `brief`, and for `start` and `land`.
 
 ## Conventions

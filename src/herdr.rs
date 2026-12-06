@@ -1,8 +1,9 @@
 //! What shaun knows about running inside herdr, and installing its mods.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use crate::install::{self, Installed};
 
 /// Set by herdr in each of its terminals to that terminal's ID, e.g. `t2q`.
 const TERMINAL_ENV: &str = "HC_TERMINAL_ID";
@@ -79,37 +80,16 @@ const PIECES: &[Piece] = &[
     },
 ];
 
-/// What `install` did with one piece.
-#[derive(Debug, PartialEq)]
-pub enum Installed {
-    /// It was not there, and now is.
-    Added(&'static str),
-    /// It was there, and `force` replaced its files.
-    Replaced(&'static str),
-    /// It was there, and was left alone.
-    Kept(&'static str),
-}
-
-/// Copy shaun's mods and layout into herdr-app's home folder. A mod folder
-/// or layout already there is kept, so the user's edits are not lost,
-/// unless `force` is set: then shaun's files are written over it. Files of
-/// the user's own in a mod folder are left either way.
-pub fn install(home: &Path, force: bool) -> io::Result<Vec<Installed>> {
+/// Copy shaun's mods and layout into herdr-app's home folder, writing over
+/// any of shaun's files already there. Files of the user's own in a mod
+/// folder are left alone.
+pub fn install(home: &Path) -> io::Result<Vec<Installed>> {
     let mut done = Vec::new();
     for piece in PIECES {
         // `exists` follows links, so a dangling one counts as missing.
         let there = home.join(piece.path).exists();
-        if there && !force {
-            done.push(Installed::Kept(piece.path));
-            continue;
-        }
         for (path, contents) in piece.files {
-            let dest = home.join(path);
-            if let Some(dir) = dest.parent() {
-                fs::create_dir_all(dir)?;
-            }
-            fs::write(&dest, contents)
-                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dest.display())))?;
+            install::write_file(&home.join(path), contents)?;
         }
         done.push(if there {
             Installed::Replaced(piece.path)
@@ -124,6 +104,7 @@ pub fn install(home: &Path, force: bool) -> io::Result<Vec<Installed>> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    use std::fs;
 
     /// Every embedded file's path in the home.
     fn embedded() -> BTreeSet<String> {
@@ -172,7 +153,7 @@ mod tests {
     fn installs_into_an_empty_home() {
         let home = tempfile::tempdir().unwrap();
 
-        let done = install(home.path(), false).unwrap();
+        let done = install(home.path()).unwrap();
 
         assert!(done.iter().all(|d| matches!(d, Installed::Added(_))));
         for piece in PIECES {
@@ -186,33 +167,20 @@ mod tests {
     }
 
     #[test]
-    fn keeps_a_piece_that_is_there() {
-        let home = tempfile::tempdir().unwrap();
-        fs::create_dir_all(home.path().join("mods/shaun")).unwrap();
-        fs::write(home.path().join("mods/shaun/main.js"), "my edit").unwrap();
-
-        let done = install(home.path(), false).unwrap();
-
-        assert!(done.contains(&Installed::Kept("mods/shaun")));
-        assert!(done.contains(&Installed::Added("mods/shaun-tabs")));
-        let main = fs::read_to_string(home.path().join("mods/shaun/main.js")).unwrap();
-        assert_eq!(main, "my edit");
-        // Kept whole: no shaun file is added beside the user's.
-        assert!(!home.path().join("mods/shaun/tasks.js").exists());
-    }
-
-    #[test]
-    fn force_replaces_a_piece_and_leaves_other_files() {
+    fn replaces_a_piece_and_leaves_other_files() {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir_all(home.path().join("mods/shaun")).unwrap();
         fs::write(home.path().join("mods/shaun/main.js"), "my edit").unwrap();
         fs::write(home.path().join("mods/shaun/mine.js"), "mine").unwrap();
 
-        let done = install(home.path(), true).unwrap();
+        let done = install(home.path()).unwrap();
 
         assert!(done.contains(&Installed::Replaced("mods/shaun")));
+        assert!(done.contains(&Installed::Added("mods/shaun-tabs")));
         let main = fs::read_to_string(home.path().join("mods/shaun/main.js")).unwrap();
         assert_eq!(main, include_str!("../herdr/mods/shaun/main.js"));
+        // The rest of the mod is written beside the replaced file.
+        assert!(home.path().join("mods/shaun/tasks.js").exists());
         assert!(home.path().join("mods/shaun/mine.js").exists());
     }
 

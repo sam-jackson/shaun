@@ -19,6 +19,15 @@ The foreman briefs and tracks. It does not do the work itself, and it does not s
 3. The agent does the work and updates the task through the CLI.
 4. If the agent needs a decision, it contacts you directly.
 
+## Installing
+
+`shaun install` installs both of these; name one to install only that:
+
+- `shaun install claude` installs a Claude skill that teaches any Claude session to use shaun and its job sheet.
+- `shaun install herdr` installs shaun's mods and layout into herdr-app.
+
+Each replaces what an earlier install put there.
+
 ## Working with herdr
 
 [herdr](https://github.com/ogulcancelik/herdr) is a terminal multiplexer for AI coding agents. It runs agents in panes and shows whether each one is working, idle or blocked. If shaun is the foreman, herdr is the site: it is where the crew works.
