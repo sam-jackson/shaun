@@ -22,7 +22,7 @@ const HASH_LEN: usize = 12;
 /// `cwd` itself if it is not in one (or git is not installed).
 ///
 /// We ask git for the shared `.git` folder and take its parent, so a linked
-/// worktree (e.g. `.worktree/task-11-...`) belongs to its main repository
+/// worktree (e.g. `.worktree/t-11-...`) belongs to its main repository
 /// rather than being a project of its own. Needs git 2.31 or later.
 ///
 /// The result is canonical (absolute, symlinks resolved), so every way of
@@ -200,7 +200,7 @@ mod tests {
                 "init",
             ],
         );
-        let worktree = repo.join(".worktree/task-11");
+        let worktree = repo.join(".worktree/t-11");
         git(
             &repo,
             &["worktree", "add", "--quiet", worktree.to_str().unwrap()],

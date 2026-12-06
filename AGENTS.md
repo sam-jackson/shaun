@@ -24,7 +24,7 @@ SHAUN_DATA_DIR=/tmp/shaun-dev USE_BUILTIN_TEMPLATES=1 cargo run -- list
 - `src/jobsheet.rs`: `JobSheet<R: TaskRepo>`, which holds the rules for changing tasks (a parent must exist, a done task can't be started, and so on). A task's life is `todo` -> `in_progress` <-> `blocked` -> `review` -> `done`, with `review` -> `in_progress` when the client sends the work back. The agent sets `review` when it finishes; only the client sets `done`.
 - `src/repo/`: the `TaskRepo` trait for storage. `repo/fs` stores tasks as JSON files at `<data dir>/projects/<name>-<hash>/tasks/<id>.json`.
 - `src/brief.rs`: `shaun brief`, which renders the brief template and runs `claude` in this terminal.
-- `src/start.rs`: `shaun start`, which makes a git worktree under `.worktree/task-<id>-<slug>`, marks the task in progress, and runs `claude` there.
+- `src/start.rs`: `shaun start`, which makes a git worktree under `.worktree/t-<id>-<slug>`, marks the task in progress, and runs `claude` there.
 - `src/templates.rs` and `templates/*.md`: the agent prompts. They are built into the binary and copied to `<data dir>/templates/` when missing. A file that is already there is never overwritten.
 - `src/herdr.rs`: reads `$HC_TERMINAL_ID`, the herdr terminal shaun runs in. `add` and `start` record it on the task's `terminals` list. It also holds `shaun herdr install`, which copies the mods and layout in `herdr/` (built into the binary) into herdr-app's home. A mod or layout already there is kept unless `--force` is passed. A new file under `herdr/` must be added to `PIECES`, and a test checks that it is.
 - `src/data_dir.rs`: the data folder, which is `$SHAUN_DATA_DIR`, else `$XDG_DATA_HOME/shaun`, else `~/.local/share/shaun`.

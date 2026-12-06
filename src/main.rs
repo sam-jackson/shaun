@@ -60,7 +60,7 @@ enum Command {
         /// The task to start
         id: u64,
 
-        /// Where to put the worktree [default: .worktree/task-<id>-<title>]
+        /// Where to put the worktree [default: .worktree/t-<id>-<title>]
         #[arg(long)]
         worktree: Option<PathBuf>,
     },
