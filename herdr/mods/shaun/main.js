@@ -14,7 +14,11 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 //   the project's folder running `shaun start <id>`, then closes the dialog.
 // - Under each task, in the panel and its dialog, the herdr agents
 //   dispatched to it that are still live (see liveAgents in tasks.js).
-//   Clicking one goes to it.
+//   Each line looks like a row of herdr's Agents list: the program's icon,
+//   the name, the time since the agent's state last changed and herdr's
+//   status icon (see agentLine). Clicking one goes to it. The panel and
+//   the dialog redraw every 30s, as herdr's list does, so the times stay
+//   current.
 // - A "New brief" button in the panel's header, opening a dialog (props
 //   `{ brief, command, project }`) for a brief. Submitting it starts
 //   `shaun brief` in a new terminal in the project's folder. See brief.js.
@@ -32,6 +36,7 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 // data dir.
 
 const POLL_MS = 3000;
+const AGENT_TIME_MS = 30000;
 
 export default class Shaun extends View {
   init(_props, cx) {
@@ -51,6 +56,13 @@ export default class Shaun extends View {
       cx.timer.after(600, () => this.briefState.focus());
       return;
     }
+
+    // Redraw every 30s so the agent lines' times stay current, in the
+    // panel and in a task's dialog.
+    cx.timer.every(AGENT_TIME_MS, (cx) => {
+      if (window()?.visible === false) return;
+      cx.notify();
+    });
 
     // `herdr-app check` runs init for real: don't run shaun there. A task's
     // dialog shows the task it was given and runs nothing.

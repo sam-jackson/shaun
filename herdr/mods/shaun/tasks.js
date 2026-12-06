@@ -10,7 +10,9 @@ import { agents, closeOverlay, exec, home, openOverlay, panes, run, terminals } 
 // Under each task are the herdr agents dispatched to it that herdr can
 // still find: shaun records the terminal of each (`terminals` on the task)
 // when it adds or starts the task, and herdr says which of those are live.
-// Their lines come from herdr's live state on each render, not the poll.
+// Their lines come from herdr's live state on each render, not the poll,
+// and look like rows of herdr's Agents list: the program's icon, the name,
+// how long since the agent's state last changed, and herdr's status icon.
 
 // How each task status shows: its label, and the theme colour of its dot.
 // Where a task status matches an agent status, it uses herdr's label and
@@ -86,17 +88,14 @@ export function taskList(t, { tasks, error, project, command }) {
     .children(rows.map((task) => taskRow(t, task, project, command)));
 }
 
-// How each herdr agent status shows, as herdr's own lists label them.
-const AGENT_STATUS = {
-  working: { label: "Working", color: "working" },
-  blocked: { label: "Needs you", color: "blocked" },
-  done: { label: "Done", color: "done" },
-  idle: { label: "Idle", color: "idle" },
-};
+// The herdr agent statuses a line shows an icon for (see agentStatusIcon).
+const AGENT_STATUS = new Set(["working", "blocked", "done", "idle"]);
 
 /**
  * The live herdr terminals recorded on a task, in recorded order, as
- * `{ address, program, name, status, agent, pane }`. `machine` is the
+ * `{ address, program, name, status, since, agent, pane }`. `since` is
+ * herdr's epoch ms when the agent's state last changed, or null when herdr
+ * doesn't say or the terminal isn't an agent. `machine` is the
  * project's machine (null for this computer): a task there records bare
  * IDs such as "t7", which herdr names "<machine>/t7". A terminal herdr
  * doesn't list as live (it ended, or is unknown) is left out.
@@ -123,7 +122,8 @@ export function liveAgents(task, machine) {
       program: agent?.program ?? term.program ?? null,
       name: agent?.title || agent?.pane_name || agent?.tab_name || term.name
         || agent?.program?.name || term.program?.name || address,
-      status: AGENT_STATUS[status] ? status : null,
+      status: AGENT_STATUS.has(status) ? status : null,
+      since: typeof agent?.since === "number" ? agent.since : null,
       agent: Boolean(agent),
       pane: Boolean(agent) || shown.has(address),
     }];
@@ -139,20 +139,54 @@ function focusAgent(a) {
   else run("pane.focus", { terminal: a.address });
 }
 
-// One agent's line: its program's icon, its name and its herdr status.
-function agentLine(t, id, a, onClick) {
+// One agent's line, like a row of herdr's Agents list: its program's icon,
+// its name, the time since its state last changed, and herdr's status icon.
+// `compact` shows a blocked agent as herdr's "!" square rather than its
+// "Needs you" pill.
+function agentLine(t, id, a, compact, onClick) {
   const program = a.program;
-  const status = a.status ? AGENT_STATUS[a.status] : null;
+  const icon = agentStatusIcon(t, a.status, compact);
   return h_flex().id(id).px(8).py(4).gap(8).items_center().rounded(6).text_size(12.5)
     .cursor_pointer().hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
     .when(Boolean(program?.icon), (el) => el.child(div().flex_none().child(program.tint
-      ? svg(program.icon).size(14).text_color(t.muted)
-      : image(program.icon).w(14).h(14))))
+      ? svg(program.icon).size(16).text_color(t.muted)
+      : image(program.icon).w(16).h(16))))
     .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(a.name))
-    .when(status !== null, (el) => el.child(h_flex().gap(6).items_center().flex_none()
-      .child(div().size(8).rounded_full().bg(t[status.color] ?? t.dim))
-      .child(div().text_size(11.5).text_color(t.muted).child(status.label))));
+    .when(a.since !== null, (el) => el.child(
+      div().flex_none().text_size(11).text_color(t.dim).child(duration(Date.now() - a.since))))
+    .when(icon !== null, (el) => el.child(icon));
+}
+
+// herdr's status icon for an agent, as its Agents list draws it: a spinner
+// for working, a "Needs you" pill (or, compact, a "!" square) for blocked,
+// a ring for idle and a dot for done. Null for no known status.
+function agentStatusIcon(t, status, compact) {
+  switch (status) {
+    case "working":
+      return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+    case "blocked":
+      return compact
+        ? div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold()
+          .text_color(t.blocked).flex().items_center().justify_center().child("!")
+        : div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold()
+          .text_color(t.blocked).flex().items_center().child("Needs you");
+    case "idle":
+      return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+    case "done":
+      return div().size(7).mx(3).flex_none().rounded(4).bg(t.done ?? t.dim);
+    default:
+      return null;
+  }
+}
+
+// A time as herdr's Agents list shows it: "<1m", then minutes, hours, days.
+function duration(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return "<1m";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
 function statusOf(task) {
@@ -181,7 +215,7 @@ function taskRow(t, task, project, command) {
   return v_flex().id(`task-${task.id}-group`).flex_none()
     .child(row)
     .child(v_flex().pl(26).children(live.map((a) =>
-      agentLine(t, `task-${task.id}-agent-${a.address}`, a, () => focusAgent(a)))));
+      agentLine(t, `task-${task.id}-agent-${a.address}`, a, true, () => focusAgent(a)))));
 }
 
 // Show a task in a dialog: this mod again, given the task to show, the
@@ -202,7 +236,8 @@ function openTask(task, project, command) {
  * its live agents and its notes. Esc or the close button shuts it. Its Start
  * button (see canStart) runs `shaun start <id>` in a new tab. The task is a
  * snapshot from when it was opened; its agents are looked up live, so their
- * status stays current.
+ * status stays current, and the view redraws every 30s to keep their times
+ * current (see main.js).
  */
 export function taskDetails(t, { task, project, command, overlay }) {
   const facts = [
@@ -240,7 +275,7 @@ export function taskDetails(t, { task, project, command, overlay }) {
         .when(live.length > 0, (el) => el.child(
           v_flex().gap(4)
             .child(div().text_size(11.5).font_semibold().text_color(t.muted).child("Agents"))
-            .children(live.map((a) => agentLine(t, `agent-${a.address}`, a, () => {
+            .children(live.map((a) => agentLine(t, `agent-${a.address}`, a, false, () => {
               focusAgent(a);
               closeOverlay(overlay);
             })))))
