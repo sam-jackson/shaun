@@ -3,6 +3,7 @@ mod data_dir;
 mod herdr;
 mod jobsheet;
 mod repo;
+mod show;
 mod start;
 mod task;
 mod templates;
@@ -45,6 +46,16 @@ enum Command {
     /// List the tasks on the job sheet
     List {
         /// Print the tasks as a JSON array, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Show a task in full: every field, the whole body and every note
+    Show {
+        /// The task to show
+        id: u64,
+
+        /// Print the task as a JSON object, for other programs to read
         #[arg(long)]
         json: bool,
     },
@@ -160,6 +171,8 @@ fn run(command: Command) -> io::Result<()> {
                 println!();
             }
         }
+        Command::Show { id, json: true } => println!("{}", sheet.get_json(id)?),
+        Command::Show { id, json: false } => print!("{}", show::render(&sheet.get(id)?)),
         Command::Brief { description } => {
             brief::run(&sheet, &description, herdr::terminal_from_env())?
         }

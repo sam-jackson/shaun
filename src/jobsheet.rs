@@ -51,6 +51,12 @@ impl<R: TaskRepo> JobSheet<R> {
             .ok_or_else(|| io::Error::new(ErrorKind::NotFound, format!("no task {id}")))
     }
 
+    /// The task with this id as a JSON object, for other programs to read:
+    /// the same shape as one element of `list_json`.
+    pub fn get_json(&self, id: u64) -> io::Result<String> {
+        serde_json::to_string_pretty(&self.get(id)?).map_err(io::Error::other)
+    }
+
     /// Replace a task's title.
     pub fn set_title(&self, id: u64, title: String) -> io::Result<Task> {
         let mut task = self.get(id)?;
@@ -301,6 +307,56 @@ mod tests {
         assert_eq!(tasks[1]["status"], "in_progress");
         assert_eq!(tasks[1]["parent"], 1);
         assert_eq!(tasks[1]["notes"][0], "started");
+    }
+
+    #[test]
+    fn get_json_parses_back_to_the_task() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let parent = sheet.add(new_task("parent", None), None).unwrap();
+        let child = sheet
+            .add(new_task("child", Some(parent.id)), id("t2q"))
+            .unwrap();
+        sheet
+            .set_body(child.id, "line one\nline two".to_string())
+            .unwrap();
+        sheet.add_note(child.id, "first".to_string()).unwrap();
+        sheet.add_note(child.id, "second".to_string()).unwrap();
+        sheet
+            .start(child.id, PathBuf::from("/repo/.worktree/t-2"), None)
+            .unwrap();
+
+        let task: Task = serde_json::from_str(&sheet.get_json(child.id).unwrap()).unwrap();
+        let stored = sheet.get(child.id).unwrap();
+        assert_eq!(task.id, stored.id);
+        assert_eq!(task.title, stored.title);
+        assert_eq!(task.body, "line one\nline two");
+        assert_eq!(task.status, Status::InProgress);
+        assert_eq!(task.parent, Some(parent.id));
+        assert_eq!(task.notes, ["first", "second"]);
+        assert_eq!(task.worktree, stored.worktree);
+        assert_eq!(task.terminals, ["t2q"]);
+    }
+
+    #[test]
+    fn get_json_is_the_task_element_of_list_json() {
+        let sheet = JobSheet::new(MemRepo::default());
+        sheet.add(new_task("first", None), None).unwrap();
+        let second = sheet.add(new_task("second", None), None).unwrap();
+        sheet.add_note(second.id, "a note".to_string()).unwrap();
+
+        let one: serde_json::Value =
+            serde_json::from_str(&sheet.get_json(second.id).unwrap()).unwrap();
+        let all: serde_json::Value = serde_json::from_str(&sheet.list_json().unwrap()).unwrap();
+        assert_eq!(one, all[1]);
+    }
+
+    #[test]
+    fn get_json_of_missing_task_fails() {
+        let sheet = JobSheet::new(MemRepo::default());
+
+        let err = sheet.get_json(9).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+        assert_eq!(err.to_string(), "no task 9");
     }
 
     #[test]
