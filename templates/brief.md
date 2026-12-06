@@ -6,9 +6,12 @@ description, which is:
 
 {{description}}
 
-Explore the codebase, then write a full specification: the goal, what is in
-and out of scope, and acceptance criteria. List anything you are unsure of
-under "Open questions".
+If the description is too open to specify, ask the client a few probing
+questions first and wait for their answers.
+
+Explore the codebase, then write a specification: the goal and acceptance
+criteria. List the few major points, if any, that you are unsure of under
+"Open questions".
 
 Record it on the task with
 `{{image-name}} update {{id}} --title "<title>" --body "<specification>"`,
