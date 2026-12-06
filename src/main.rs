@@ -49,9 +49,11 @@ enum Command {
         json: bool,
     },
 
-    /// Brief shaun on a new task for analysis and breakdown by an agent
+    /// Add a new task from a description, then brief an agent to write its
+    /// specification
     Brief {
-        /// What the task is and what it should achieve
+        /// What the task is and what it should achieve (stored as the task's
+        /// body until the agent replaces it)
         description: String,
     },
 
@@ -69,6 +71,10 @@ enum Command {
     Update {
         /// The task to update
         id: u64,
+
+        /// Replace the task's title
+        #[arg(long)]
+        title: Option<String>,
 
         /// Replace the task's full specification
         #[arg(long)]
@@ -150,10 +156,7 @@ fn run(command: Command) -> io::Result<()> {
             }
         }
         Command::Brief { description } => {
-            let template = templates::load(&data_dir::data_dir()?, templates::BRIEF)?;
-            let model = brief::model_from_env();
-            let brief = brief::render(&template, &description, &brief::image_name_from_env())?;
-            brief::start_agent(&brief, model.as_deref())?;
+            brief::run(&sheet, &description, herdr::terminal_from_env())?
         }
         Command::Start { id, worktree } => {
             // A path the user typed is relative to where they ran shaun.
@@ -165,15 +168,19 @@ fn run(command: Command) -> io::Result<()> {
         }
         Command::Update {
             id,
+            title,
             body,
             note,
             status,
         } => {
-            if body.is_none() && note.is_none() && status.is_none() {
+            if title.is_none() && body.is_none() && note.is_none() && status.is_none() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "nothing to update: pass --body, --note or --status",
+                    "nothing to update: pass --title, --body, --note or --status",
                 ));
+            }
+            if let Some(title) = title {
+                sheet.set_title(id, title)?;
             }
             if let Some(body) = body {
                 sheet.set_body(id, body)?;

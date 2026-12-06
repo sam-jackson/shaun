@@ -51,6 +51,14 @@ impl<R: TaskRepo> JobSheet<R> {
             .ok_or_else(|| io::Error::new(ErrorKind::NotFound, format!("no task {id}")))
     }
 
+    /// Replace a task's title.
+    pub fn set_title(&self, id: u64, title: String) -> io::Result<Task> {
+        let mut task = self.get(id)?;
+        task.title = title;
+        self.repo.save(&task)?;
+        Ok(task)
+    }
+
     /// Replace a task's body, its full specification.
     pub fn set_body(&self, id: u64, body: String) -> io::Result<Task> {
         let mut task = self.get(id)?;
@@ -421,6 +429,53 @@ mod tests {
         let sheet = JobSheet::new(MemRepo::default());
 
         let err = sheet.set_body(1, "spec".to_string()).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn set_title_replaces_and_saves() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first", None), None).unwrap();
+
+        let updated = sheet.set_title(task.id, "renamed".to_string()).unwrap();
+
+        assert_eq!(updated.title, "renamed");
+        assert_eq!(sheet.get(task.id).unwrap().title, "renamed");
+    }
+
+    #[test]
+    fn set_title_leaves_other_fields_alone() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let parent = sheet.add(new_task("parent", None), None).unwrap();
+        let task = sheet
+            .add(new_task("child", Some(parent.id)), id("t2p"))
+            .unwrap();
+        sheet
+            .start(task.id, PathBuf::from("/wt"), id("t2q"))
+            .unwrap();
+        sheet.set_body(task.id, "the spec".to_string()).unwrap();
+        sheet.set_status(task.id, Status::Blocked).unwrap();
+        sheet.add_note(task.id, "a note".to_string()).unwrap();
+        let before = sheet.get(task.id).unwrap();
+
+        sheet.set_title(task.id, "renamed".to_string()).unwrap();
+
+        let after = sheet.get(task.id).unwrap();
+        assert_eq!(after.title, "renamed");
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.body, "the spec");
+        assert_eq!(after.status, Status::Blocked);
+        assert_eq!(after.notes, ["a note"]);
+        assert_eq!(after.parent, Some(parent.id));
+        assert_eq!(after.worktree, Some(PathBuf::from("/wt")));
+        assert_eq!(after.terminals, ["t2p", "t2q"]);
+    }
+
+    #[test]
+    fn set_title_of_missing_task_fails() {
+        let sheet = JobSheet::new(MemRepo::default());
+
+        let err = sheet.set_title(1, "title".to_string()).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
     }
 }
