@@ -78,6 +78,23 @@ enum Command {
         #[arg(long)]
         status: Option<Status>,
     },
+
+    /// Set up shaun's herdr-app integration
+    Herdr {
+        #[command(subcommand)]
+        command: HerdrCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum HerdrCommand {
+    /// Install shaun's mods and layout into herdr-app's home folder
+    /// ($HERDR_APP_HOME, else ~/.config/herdr-app)
+    Install {
+        /// Write over a shaun mod or layout already there, losing any edits
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -92,6 +109,12 @@ fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> io::Result<()> {
+    // Commands that work outside a project.
+    let command = match command {
+        Command::Herdr { command } => return run_herdr(command),
+        command => command,
+    };
+
     let repo = FsRepo::open(&env::current_dir()?)?;
     let root = repo.root().to_path_buf();
     let sheet = JobSheet::new(repo);
@@ -150,6 +173,28 @@ fn run(command: Command) -> io::Result<()> {
                 sheet.set_status(id, status)?;
             }
             println!("Updated task {id}");
+        }
+        Command::Herdr { .. } => unreachable!("handled before the project is opened"),
+    }
+    Ok(())
+}
+
+fn run_herdr(command: HerdrCommand) -> io::Result<()> {
+    match command {
+        HerdrCommand::Install { force } => {
+            let home = herdr::app_home()?;
+            let done = herdr::install(&home, force)?;
+            println!("herdr-app home: {}", home.display());
+            for installed in &done {
+                match installed {
+                    herdr::Installed::Added(path) => println!("  added     {path}"),
+                    herdr::Installed::Replaced(path) => println!("  replaced  {path}"),
+                    herdr::Installed::Kept(path) => {
+                        println!("  kept      {path} (already there; --force replaces it)")
+                    }
+                }
+            }
+            println!("Switch herdr-app to the shaun layout to see the Tasks panel.");
         }
     }
     Ok(())
