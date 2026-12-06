@@ -69,7 +69,7 @@ pub fn prepare<R: TaskRepo>(
 }
 
 /// The worktree recorded on a task, if it is still a git worktree.
-fn recorded_worktree(task: &Task) -> Option<PathBuf> {
+pub fn recorded_worktree(task: &Task) -> Option<PathBuf> {
     task.worktree.clone().filter(|path| is_worktree(path))
 }
 
@@ -140,11 +140,15 @@ pub fn ensure_worktree(root: &Path, path: &Path, branch: &str) -> io::Result<()>
     Ok(())
 }
 
+/// The branch checked out in `dir`, or `None` if its `HEAD` is detached.
+pub fn current_branch(dir: &Path) -> io::Result<Option<String>> {
+    let branch = git(dir, &["branch", "--show-current"])?;
+    Ok((!branch.is_empty()).then_some(branch))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
-
-    use std::process::Command;
 
     use super::*;
     use crate::task::Status;
@@ -205,13 +209,7 @@ mod tests {
     }
 
     fn current_branch(dir: &Path) -> String {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["branch", "--show-current"])
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap().trim().to_string()
+        super::current_branch(dir).unwrap().unwrap_or_default()
     }
 
     #[test]

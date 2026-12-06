@@ -132,7 +132,7 @@ pub fn render_task(
 /// Replace each `{{name}}` in `template` with its value, in one pass, so a
 /// value that happens to contain `{{...}}` (say a body that quotes a
 /// template) is left as written.
-fn fill(template: &str, values: &[(&str, &str)]) -> String {
+pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find("{{") {

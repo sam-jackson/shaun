@@ -81,14 +81,6 @@ impl<R: TaskRepo> JobSheet<R> {
         Ok(task)
     }
 
-    /// Record that the herdr terminal `terminal` was dispatched to a task.
-    pub fn add_terminal(&self, id: u64, terminal: String) -> io::Result<Task> {
-        let mut task = self.get(id)?;
-        record_terminal(&mut task, terminal);
-        self.repo.save(&task)?;
-        Ok(task)
-    }
-
     /// Mark a task as started in `worktree`: record the worktree and set
     /// the status to in progress. `terminal` is the herdr terminal the agent
     /// will run in, if any, which is recorded on it. Fails if the task is
@@ -101,6 +93,15 @@ impl<R: TaskRepo> JobSheet<R> {
         if let Some(terminal) = terminal {
             record_terminal(&mut task, terminal);
         }
+        self.repo.save(&task)?;
+        Ok(task)
+    }
+
+    /// Record that a herdr terminal was dispatched to a task, leaving its
+    /// status alone. A terminal already recorded is not added again.
+    pub fn add_terminal(&self, id: u64, terminal: String) -> io::Result<Task> {
+        let mut task = self.get(id)?;
+        record_terminal(&mut task, terminal);
         self.repo.save(&task)?;
         Ok(task)
     }
@@ -410,6 +411,19 @@ mod tests {
 
         let err = sheet.add_note(1, "note".to_string()).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn add_terminal_records_once_and_keeps_status() {
+        let sheet = JobSheet::new(MemRepo::default());
+        let task = sheet.add(new_task("first"), id("t1")).unwrap();
+        sheet.set_status(task.id, Status::Review).unwrap();
+
+        sheet.add_terminal(task.id, "t2".to_string()).unwrap();
+        let task = sheet.add_terminal(task.id, "t2".to_string()).unwrap();
+
+        assert_eq!(task.terminals, ["t1", "t2"]);
+        assert_eq!(sheet.get(task.id).unwrap().status, Status::Review);
     }
 
     #[test]

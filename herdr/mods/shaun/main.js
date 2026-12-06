@@ -3,20 +3,24 @@ import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, focused, home, layout, panes, props, readTextFile, spaces, theme, window } from "herdr";
 import { briefButton, briefDialog, newBriefState } from "./brief.js";
 import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
+import { loadTools } from "./tools.js";
 
 // shaun in herdr-app:
 //
 // - The Tasks panel, beside the terminals like Files and Changes: the job
 //   sheet of the focused terminal's folder. The shaun layout puts it in its
 //   panel stack, and the tab bar (shaun-tabs) has a Tasks button for it.
-// - A dialog for one task (props `{ task, project, command }`), opened by
-//   clicking a task in the panel. Its Start button gets the task's worktree
-//   ready (`shaun start <id> --prepare`), opens a tab running
+// - A dialog for one task (props `{ task, project, command, tools }`),
+//   opened by clicking a task in the panel. Its Start button gets the task's
+//   worktree ready (`shaun start <id> --prepare`), opens a tab running
 //   `shaun start <id>` in the herdr space for that worktree (making the
 //   space if there is none), then closes the dialog. See startTask.
 //   For a task in review, its Land button opens a tab running
 //   `shaun land <id>` in that same worktree space, then closes the dialog.
-//   See landTask.
+//   See landTask. For a task with a worktree, its Tools drop-down lists
+//   the tools the panel read once with `shaun tools --json`; picking one
+//   opens a new herdr tab in the herdr space for the task's worktree running
+//   `shaun tool <id> <name>`, then closes the dialog.
 // - Under each task, in the panel and its dialog, the herdr agents
 //   dispatched to it that are still live (see liveAgents in tasks.js).
 //   Each line looks like a row of herdr's Agents list: the program's icon,
@@ -51,6 +55,7 @@ export default class Shaun extends View {
     this.error = null;
     this.loading = false;
     this.lastResult = null; // to skip redrawing when nothing changed
+    this.tools = null; // what loadTools gave, read once; null until then
 
     // A brief's dialog gets its command and project from its props, and
     // polls nothing.
@@ -76,6 +81,8 @@ export default class Shaun extends View {
     cx.spawn(async (cx) => {
       this.command = await readCommand();
       this.refresh(cx);
+      this.tools = await loadTools(this.command);
+      cx.notify();
     });
     // The panel stays alive while another panel is shown: poll only when
     // it is the one showing.
@@ -143,7 +150,9 @@ export default class Shaun extends View {
 
     // Headed like herdr's Changes panel: its name, how many open tasks, and
     // the folder whose job sheet it shows.
-    const state = { tasks: this.tasks, error: this.error, project: this.project, command: this.command };
+    const state = {
+      tasks: this.tasks, error: this.error, project: this.project, command: this.command, tools: this.tools,
+    };
     const bare = props()?.bare === true;
     return v_flex().id("shaun-tasks").size_full().min_h(0).overflow_hidden()
       .text_color(t.foreground).text_size(13)

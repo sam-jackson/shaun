@@ -2,6 +2,8 @@ import { div, image, svg } from "gpui-kit";
 import { Button, v_flex, h_flex, TextView } from "gpui-base";
 import { agents, closeOverlay, exec, home, notify, openOverlay, panes, run, spaces, terminals } from "herdr";
 import { clean, label } from "./label.js";
+import { canUseTools, toolsMenu } from "./tools.js";
+import { openInWorktree } from "./worktree.js";
 
 // The Tasks panel's list and a task's dialog: the project's job sheet, read
 // with `shaun list --json`. The mod never writes the job sheet: shaun does.
@@ -10,10 +12,12 @@ import { clean, label } from "./label.js";
 // in the herdr space for that worktree, making the space if there is none.
 // Its Land button, for a task in review, opens a tab running
 // `shaun land <id>`, whose agent puts the task's branch onto its parent branch.
+// Its Tools drop-down (see tools.js) runs a tool on the task's work.
 //
-// Under each task are the herdr agents dispatched to it that herdr can
-// still find: shaun records the terminal of each (`terminals` on the task)
-// when it adds or starts the task, and herdr says which of those are live.
+// Under each task are the herdr agents and tools dispatched to it that
+// herdr can still find: shaun records the terminal of each (`terminals` on
+// the task) when it adds or starts the task or runs a tool on it, and herdr
+// says which of those are live.
 // Their lines come from herdr's live state on each render, not the poll,
 // and look like rows of herdr's Agents list: the program's icon, the name,
 // how long since the agent's state last changed, and herdr's status icon.
@@ -77,9 +81,10 @@ export function openTasks(tasks) {
 /**
  * The list of tasks, or a message in its place. `state` is `{ tasks, error }`:
  * `tasks` is null until the first load, and `error` is the last load's
- * message, shown above any tasks.
+ * message, shown above any tasks. `tools` is what loadTools gave, or null
+ * until it has, for the dialog a task opens.
  */
-export function taskList(t, { tasks, error, project, command }) {
+export function taskList(t, { tasks, error, project, command, tools }) {
   const rows = tasks ? openTasks(tasks) : [];
 
   return v_flex().id("task-list").flex_1().min_h(0).p(8).gap(2).overflow_y_scrollbar()
@@ -89,7 +94,7 @@ export function taskList(t, { tasks, error, project, command }) {
       el.child(div().p(4).text_color(t.dim).child("Loading tasks…")))
     .when(tasks !== null && rows.length === 0, (el) =>
       el.child(div().p(4).text_color(t.dim).child(tasks.length === 0 ? "No tasks yet." : "No open tasks.")))
-    .children(rows.map((task) => taskRow(t, task, project, command)));
+    .children(rows.map((task) => taskRow(t, task, project, command, tools)));
 }
 
 // The herdr agent statuses a line shows an icon for (see agentStatusIcon).
@@ -210,10 +215,10 @@ function statusBadge(t, task) {
 
 // A task's row, and under it a line for each of its live agents. A task
 // with none is just the row.
-function taskRow(t, task, project, command) {
+function taskRow(t, task, project, command, tools) {
   const row = h_flex().id(`task-${task.id}`).px(8).py(6).gap(10).items_center().rounded(6)
     .cursor_pointer().hover((s) => s.bg(t.hover))
-    .on_click(() => openTask(task, project, command))
+    .on_click(() => openTask(task, project, command, tools))
     .child(div().min_w(24).flex_none().text_color(t.dim).child(String(task.id)))
     .child(div().flex_1().min_w(0).truncate().child(task.title))
     .child(statusBadge(t, task));
@@ -227,15 +232,15 @@ function taskRow(t, task, project, command) {
 }
 
 // Show a task in a dialog: this mod again, given the task to show, the
-// project and command its Start button needs, and the project's machine
-// to find its agents on.
-function openTask(task, project, command) {
+// project and command its Start button and Tools drop-down need (the
+// project's machine also finds its agents), and the tools to list.
+function openTask(task, project, command, tools) {
   openOverlay({
     mod: "shaun",
     kind: "dialog",
     width: 640,
     height: 0.8,
-    props: { task, project, command },
+    props: { task, project, command, tools },
   });
 }
 
@@ -244,12 +249,13 @@ function openTask(task, project, command) {
  * its live agents and its notes. Esc or the close button shuts it. Its Start
  * button (see canStart and startTask) runs `shaun start <id>` in a new tab
  * in the task's worktree space. Its Land button (see canLand and landTask)
- * runs `shaun land <id>` in a new tab in the same space. The task is a
+ * runs `shaun land <id>` in a new tab in the same space, and its Tools
+ * drop-down (see canUseTools) runs `shaun tool <id> <name>` in one. The task is a
  * snapshot from when it was opened; its agents are looked up live, so their
  * status stays current, and the view redraws every 30s to keep their times
  * current (see main.js).
  */
-export function taskDetails(t, { task, project, command, overlay }) {
+export function taskDetails(t, { task, project, command, tools, overlay }) {
   const facts = [
     task.worktree ? `Worktree ${tilde(task.worktree)}` : null,
   ].filter(Boolean);
@@ -279,6 +285,8 @@ export function taskDetails(t, { task, project, command, overlay }) {
             .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
             .on_click(() => landTask(task, command, overlay))
             .child(div().child("Land"))))
+        .when(canUseTools(task, project, command, tools), (el) => el.child(
+          toolsMenu(t, task, command, tools, overlay)))
         .child(
           div().id("task-close").flex_none().p(4).rounded(6).cursor_pointer()
             .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -362,19 +370,6 @@ function landTask(task, command, overlay) {
   closeOverlay(overlay);
 }
 
-// Open a tab for a task running `argv`, named after the task, in the
-// space whose folder is `worktree`, or in a new space for it, named after
-// the worktree's folder, if there is none. The tab stays open after its
-// program exits, as herdr's agent tabs do, and takes focus, the default.
-function openInWorktree(task, worktree, argv) {
-  const space = worktreeSpace(spaces(), worktree);
-  if (space) {
-    run("tab.new", { space: space.id, name: tabName(task), folder: worktree, argv });
-  } else {
-    run("space.new", { name: baseName(worktree), folder: worktree, tab: tabName(task), argv });
-  }
-}
-
 /**
  * Runs `<command> <args...> start <id> --prepare` in the project's folder.
  * Resolves with `{ worktree }`, the worktree's absolute path, or `{ error }`:
@@ -399,30 +394,6 @@ async function prepareWorktree(task, { folder, machine }, { command, args }) {
     return { error: `shaun start --prepare printed no worktree path: ${JSON.stringify(worktree)}` };
   }
   return { worktree };
-}
-
-/**
- * The space on this computer whose folder is `worktree`, or null. The
- * first one wins if there are several.
- */
-export function worktreeSpace(list, worktree) {
-  const want = trimSlash(worktree);
-  return list.find((s) => s.machine === null && trimSlash(s.folder ?? "") === want) ?? null;
-}
-
-function trimSlash(path) {
-  return path.length > 1 ? path.replace(/\/+$/, "") : path;
-}
-
-// The last part of a path: a worktree's folder name, `t-<id>-<slug>`.
-function baseName(path) {
-  return trimSlash(path).split("/").pop();
-}
-
-// A short name for the task's tab: its id and title, cut to fit a tab.
-function tabName(task) {
-  const name = `${task.id} ${task.title}`;
-  return name.length > 32 ? `${name.slice(0, 31)}…` : name;
 }
 
 // Text rendered as Markdown, as task bodies and notes are written, and

@@ -119,6 +119,16 @@ mod tests {
     }
 
     #[test]
+    fn task_with_old_parent_branch_key_still_loads_and_drops_it() {
+        let json = r#"{"id": 5, "title": "Old", "body": "", "parent_branch": "main"}"#;
+        let task: Task = serde_json::from_str(json).unwrap();
+        assert_eq!(task.id, 5);
+
+        let saved = serde_json::to_string(&task).unwrap();
+        assert!(!saved.contains("parent_branch"));
+    }
+
+    #[test]
     fn task_with_old_parent_key_still_loads_and_drops_it() {
         let json = r#"{"id": 4, "title": "Child", "body": "", "parent": 1}"#;
         let task: Task = serde_json::from_str(json).unwrap();

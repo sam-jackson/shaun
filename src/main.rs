@@ -12,6 +12,7 @@ mod task;
 mod templates;
 #[cfg(test)]
 mod testing;
+mod tools;
 
 use std::env;
 use std::io;
@@ -92,6 +93,22 @@ enum Command {
         id: u64,
     },
 
+    /// List the tools `shaun tool` can run on a task's work
+    Tools {
+        /// Print the tools as a JSON array, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Run a tool on a task's work, in the task's worktree (see `shaun tools`)
+    Tool {
+        /// The task whose work to use
+        id: u64,
+
+        /// The tool to run
+        name: String,
+    },
+
     /// Update a task as work progresses
     Update {
         /// The task to update
@@ -135,7 +152,7 @@ enum HerdrCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli.command) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("shaun: {e}");
             ExitCode::FAILURE
@@ -143,10 +160,23 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(command: Command) -> io::Result<()> {
+fn run(command: Command) -> io::Result<ExitCode> {
     // Commands that work outside a project.
     let command = match command {
-        Command::Herdr { command } => return run_herdr(command),
+        Command::Herdr { command } => {
+            run_herdr(command)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Tools { json: true } => {
+            println!("{}", tools::list_json(tools::TOOLS)?);
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Tools { json: false } => {
+            for tool in tools::TOOLS {
+                println!("{:<12}  {}", tool.name, tool.description);
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         command => command,
     };
 
@@ -190,6 +220,16 @@ fn run(command: Command) -> io::Result<()> {
             }
         }
         Command::Land { id } => land::run(&sheet, &root, id, herdr::terminal_from_env())?,
+        Command::Tool { id, name } => {
+            // Returns only if the tool couldn't be run: it replaces shaun.
+            return Err(tools::run(
+                &sheet,
+                &root,
+                id,
+                &name,
+                herdr::terminal_from_env(),
+            ));
+        }
         Command::Update {
             id,
             title,
@@ -217,9 +257,11 @@ fn run(command: Command) -> io::Result<()> {
             }
             println!("Updated task {id}");
         }
-        Command::Herdr { .. } => unreachable!("handled before the project is opened"),
+        Command::Herdr { .. } | Command::Tools { .. } => {
+            unreachable!("handled before the project is opened")
+        }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_herdr(command: HerdrCommand) -> io::Result<()> {
