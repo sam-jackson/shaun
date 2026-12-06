@@ -63,7 +63,7 @@ const STATUS_ORDER = { blocked: 0, review: 0, in_progress: 1, todo: 2 };
 
 /**
  * The tasks the panel shows: every task that isn't done, flat, by status
- * (STATUS_ORDER), then by id. Sub-tasks list like any other task, for now.
+ * (STATUS_ORDER), then by id.
  */
 export function openTasks(tasks) {
   const rank = (task) => STATUS_ORDER[task.status] ?? Object.keys(STATUS_ORDER).length;
@@ -248,7 +248,6 @@ function openTask(task, project, command) {
  */
 export function taskDetails(t, { task, project, command, overlay }) {
   const facts = [
-    task.parent != null ? `Sub-task of ${task.parent}` : null,
     task.worktree ? `Worktree ${tilde(task.worktree)}` : null,
   ].filter(Boolean);
   const notes = task.notes ?? [];

@@ -102,7 +102,6 @@ impl TaskRepo for FsRepo {
             title: new.title,
             body: new.body,
             status: Default::default(),
-            parent: new.parent,
             notes: Vec::new(),
             worktree: None,
             terminals: Vec::new(),
@@ -137,7 +136,6 @@ mod tests {
         NewTask {
             title: title.to_string(),
             body: format!("{title} body"),
-            parent: None,
         }
     }
 

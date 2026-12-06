@@ -13,6 +13,3 @@ under "Open questions".
 Record it on the task with
 `{{image-name}} update {{id}} --title "<title>" --body "<specification>"`,
 then stop.
-
-If the work clearly needs splitting, also add sub-tasks with
-`{{image-name}} add "<title>" --body "<specification>" --parent {{id}}`.

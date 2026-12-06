@@ -278,7 +278,6 @@ mod tests {
             title: title.to_string(),
             body: String::new(),
             status: Status::Todo,
-            parent: None,
             notes: Vec::new(),
             worktree: None,
             terminals: Vec::new(),
@@ -452,7 +451,6 @@ mod tests {
                 NewTask {
                     title: title.to_string(),
                     body: String::new(),
-                    parent: None,
                 },
                 None,
             )

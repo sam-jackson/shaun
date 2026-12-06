@@ -74,7 +74,6 @@ pub fn prepare<R: TaskRepo>(
         NewTask {
             title,
             body: description.to_string(),
-            parent: None,
         },
         terminal,
     )?;
@@ -201,7 +200,6 @@ mod tests {
         assert_eq!(task.title, "fix the login bug");
         assert_eq!(task.body, description);
         assert_eq!(task.status, Status::Todo);
-        assert_eq!(task.parent, None);
         assert_eq!(task.terminals, ["t1"]);
         assert_eq!(sheet.get(task.id).unwrap().body, description);
         assert_eq!(brief, format!("Task {}: {description}", task.id));

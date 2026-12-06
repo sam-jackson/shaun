@@ -12,8 +12,6 @@ Notes so far:
 Do the work described above. While you work:
 
 - Record progress with `{{image-name}} update {{id}} --note "<what you did>"`.
-- If you find more work, add it as a sub-task with
-  `{{image-name}} add "<title>" --body "<specification>" --parent {{id}}`.
 - If you need a decision, run
   `{{image-name}} update {{id}} --status blocked --note "<your question>"`,
   then ask the client directly. Once they answer, run

@@ -18,10 +18,6 @@ pub struct Task {
     #[serde(default)]
     pub status: Status,
 
-    /// The task this is a sub-task of, if any
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<u64>,
-
     /// Progress notes, oldest first
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -83,9 +79,6 @@ pub struct NewTask {
 
     /// The full specification of the task
     pub body: String,
-
-    /// The task this is a sub-task of, if any
-    pub parent: Option<u64>,
 }
 
 #[cfg(test)]
@@ -123,5 +116,15 @@ mod tests {
         let json = r#"{"id": 3, "title": "Old", "body": "", "status": "done"}"#;
         let task: Task = serde_json::from_str(json).unwrap();
         assert_eq!(task.status, Status::Done);
+    }
+
+    #[test]
+    fn task_with_old_parent_key_still_loads_and_drops_it() {
+        let json = r#"{"id": 4, "title": "Child", "body": "", "parent": 1}"#;
+        let task: Task = serde_json::from_str(json).unwrap();
+        assert_eq!(task.id, 4);
+
+        let saved = serde_json::to_string(&task).unwrap();
+        assert!(!saved.contains("parent"));
     }
 }

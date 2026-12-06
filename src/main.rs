@@ -37,10 +37,6 @@ enum Command {
         /// The full specification of the task
         #[arg(long)]
         body: String,
-
-        /// Make this a sub-task of an existing task
-        #[arg(long)]
-        parent: Option<u64>,
     },
 
     /// List the tasks on the job sheet
@@ -146,29 +142,14 @@ fn run(command: Command) -> io::Result<()> {
     let sheet = JobSheet::new(repo);
 
     match command {
-        Command::Add {
-            title,
-            body,
-            parent,
-        } => {
-            let task = sheet.add(
-                NewTask {
-                    title,
-                    body,
-                    parent,
-                },
-                herdr::terminal_from_env(),
-            )?;
+        Command::Add { title, body } => {
+            let task = sheet.add(NewTask { title, body }, herdr::terminal_from_env())?;
             println!("Added task {}", task.id);
         }
         Command::List { json: true } => println!("{}", sheet.list_json()?),
         Command::List { json: false } => {
             for task in sheet.list()? {
-                print!("{:>4}  {:<11}  {}", task.id, task.status, task.title);
-                if let Some(parent) = task.parent {
-                    print!("  (sub-task of {parent})");
-                }
-                println!();
+                println!("{:>4}  {:<11}  {}", task.id, task.status, task.title);
             }
         }
         Command::Show { id, json: true } => println!("{}", sheet.get_json(id)?),

@@ -4,16 +4,13 @@ use std::fmt::Write;
 
 use crate::task::Task;
 
-/// A task in full: its id, title and status, then parent, worktree and
-/// terminals if set, then the body verbatim, then the notes, oldest first.
+/// A task in full: its id, title and status, then worktree and terminals if
+/// set, then the body verbatim, then the notes, oldest first.
 pub fn render(task: &Task) -> String {
     // `write!` to a `String` can't fail, so its results are ignored.
     let mut out = String::new();
     let _ = writeln!(out, "Task {}: {}", task.id, task.title);
     let _ = writeln!(out, "Status:    {}", task.status);
-    if let Some(parent) = task.parent {
-        let _ = writeln!(out, "Parent:    {parent}");
-    }
     if let Some(worktree) = &task.worktree {
         let _ = writeln!(out, "Worktree:  {}", worktree.display());
     }
@@ -66,7 +63,6 @@ mod tests {
             title: "Paint the fence".to_string(),
             body: String::new(),
             status: Status::Todo,
-            parent: None,
             notes: Vec::new(),
             worktree: None,
             terminals: Vec::new(),
@@ -78,7 +74,6 @@ mod tests {
         let task = Task {
             body: "Use green paint.\n\nTwo coats.".to_string(),
             status: Status::InProgress,
-            parent: Some(3),
             notes: vec!["bought paint".to_string(), "first coat done".to_string()],
             worktree: Some(PathBuf::from("/repo/.worktree/t-7-paint")),
             terminals: vec!["t2q".to_string(), "t3a".to_string()],
@@ -89,7 +84,6 @@ mod tests {
             render(&task),
             "Task 7: Paint the fence\n\
              Status:    in_progress\n\
-             Parent:    3\n\
              Worktree:  /repo/.worktree/t-7-paint\n\
              Terminals: t2q, t3a\n\
              \n\
@@ -108,7 +102,7 @@ mod tests {
         let text = render(&bare_task());
 
         assert_eq!(text, "Task 7: Paint the fence\nStatus:    todo\n");
-        for absent in ["Parent:", "Worktree:", "Terminals:", "Notes:"] {
+        for absent in ["Worktree:", "Terminals:", "Notes:"] {
             assert!(!text.contains(absent), "{absent} in {text:?}");
         }
     }
