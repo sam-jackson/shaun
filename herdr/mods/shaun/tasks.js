@@ -1,6 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { Button, v_flex, h_flex, TextView } from "gpui-base";
-import { agents, closeOverlay, exec, home, openOverlay, panes, run, terminals } from "herdr";
+import { agents, closeOverlay, exec, home, openOverlay, panes, run, spaces, terminals } from "herdr";
+import { clean, label } from "./label.js";
 
 // The Tasks panel's list and a task's dialog: the project's job sheet, read
 // with `shaun list --json`. The mod never writes the job sheet: shaun does.
@@ -105,7 +106,8 @@ export function liveAgents(task, machine) {
   if (ids.length === 0) return [];
   const live = new Map(terminals().filter((t) => t.state === "live").map((t) => [t.address, t]));
   const listed = new Map(agents().map((a) => [a.address, a]));
-  const shown = new Set(panes().map((p) => p.terminal).filter(Boolean));
+  const paneOf = new Map(panes().filter((p) => p.terminal).map((p) => [p.terminal, p]));
+  const tabs = new Map(spaces().flatMap((s) => s.tabs).map((t) => [t.id, t]));
 
   const seen = new Set();
   return ids.flatMap((id) => {
@@ -114,18 +116,21 @@ export function liveAgents(task, machine) {
     if (!term || seen.has(address)) return [];
     seen.add(address);
     const agent = listed.get(address);
+    const pane = paneOf.get(address);
+    const tab = pane ? tabs.get(pane.tab) : null;
     const raw = agent?.status ?? term.status ?? null;
     // A terminal's raw "error" needs the person, as herdr's Agents list has it.
     const status = raw === "error" ? "blocked" : raw;
     return [{
       address,
       program: agent?.program ?? term.program ?? null,
-      name: agent?.title || agent?.pane_name || agent?.tab_name || term.name
-        || agent?.program?.name || term.program?.name || address,
+      // Named as the tab bar names its tab, with this terminal as the lead.
+      name: tab ? label(tab, pane)
+        : clean(agent?.title) || agent?.program?.name || term.program?.name || address,
       status: AGENT_STATUS.has(status) ? status : null,
       since: typeof agent?.since === "number" ? agent.since : null,
       agent: Boolean(agent),
-      pane: Boolean(agent) || shown.has(address),
+      pane: Boolean(agent) || Boolean(pane),
     }];
   });
 }

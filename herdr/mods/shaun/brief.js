@@ -90,9 +90,20 @@ function submit(state, p) {
  */
 export function runBrief(command, project, text) {
   run("tab.new", {
-    name: "Brief",
+    name: briefTabName(text),
     folder: project.folder,
     argv: [command.command, ...command.args, "brief", text],
     focus: false,
   });
+}
+
+/**
+ * The brief tab's name: "Brief: " and the brief's first 40 characters, its
+ * whitespace collapsed to single spaces, with "…" when it was cut. Counts
+ * code points, so an emoji or accented letter is never split.
+ */
+export function briefTabName(text) {
+  const chars = Array.from(String(text).replace(/\s+/g, " ").trim());
+  const shown = chars.slice(0, 40).join("");
+  return `Brief: ${shown}${chars.length > 40 ? "…" : ""}`;
 }

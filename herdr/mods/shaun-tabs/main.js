@@ -4,9 +4,12 @@ import { spaces, panes, checking, run, openOverlay, theme, window, shared, setSh
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
+// The tab-name rule. mods/shaun/label.js has the same code between the
+// same markers, for the Tasks panel's agent lines: change both together
+// (a mod can only import from its own folder). A shaun test checks they match.
+// tab-name rule: begin
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
-const TAB_HEIGHT = 35;
 
 // A tab Herdr named (unnamed, or after its program) follows its agent's live
 // title, as the agents list does; a name the person gave stays.
@@ -20,6 +23,9 @@ function label(tab, lead) {
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
+// tab-name rule: end
+
+const TAB_HEIGHT = 35;
 
 // Black or white text, whichever reads better on a program's background.
 function inkOn(hex) {

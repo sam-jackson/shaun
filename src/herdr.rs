@@ -54,6 +54,7 @@ const PIECES: &[Piece] = &[
             herdr_file!("mods/shaun/brief.js"),
             herdr_file!("mods/shaun/brief.svg"),
             herdr_file!("mods/shaun/icon.svg"),
+            herdr_file!("mods/shaun/label.js"),
             herdr_file!("mods/shaun/main.js"),
             herdr_file!("mods/shaun/mod.json"),
             herdr_file!("mods/shaun/tasks.js"),
@@ -211,5 +212,25 @@ mod tests {
         let main = fs::read_to_string(home.path().join("mods/shaun/main.js")).unwrap();
         assert_eq!(main, include_str!("../herdr/mods/shaun/main.js"));
         assert!(home.path().join("mods/shaun/mine.js").exists());
+    }
+
+    /// The code between the tab-name rule's markers in a mod file.
+    fn tab_name_rule(source: &str) -> &str {
+        let begin = "// tab-name rule: begin\n";
+        let start = source.find(begin).expect("no begin marker") + begin.len();
+        let len = source[start..]
+            .find("// tab-name rule: end")
+            .expect("no end marker");
+        &source[start..start + len]
+    }
+
+    #[test]
+    fn both_mods_have_the_same_tab_name_rule() {
+        // A mod can only import from its own folder, so the Tasks panel and
+        // the tab bar each keep a copy of the rule.
+        assert_eq!(
+            tab_name_rule(include_str!("../herdr/mods/shaun/label.js")),
+            tab_name_rule(include_str!("../herdr/mods/shaun-tabs/main.js")),
+        );
     }
 }
