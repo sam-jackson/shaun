@@ -1,12 +1,17 @@
+mod agent;
 mod brief;
 mod data_dir;
+mod git;
 mod herdr;
 mod jobsheet;
+mod land;
 mod repo;
 mod show;
 mod start;
 mod task;
 mod templates;
+#[cfg(test)]
+mod testing;
 
 use std::env;
 use std::io;
@@ -77,6 +82,14 @@ enum Command {
         /// print the worktree's path instead of running the agent
         #[arg(long)]
         prepare: bool,
+    },
+
+    /// Land a finished task: an agent rebases its branch onto its parent
+    /// branch (the one checked out in the main worktree) and squashes it into
+    /// one commit there, then marks the task done
+    Land {
+        /// The task to land
+        id: u64,
     },
 
     /// Update a task as work progresses
@@ -176,6 +189,7 @@ fn run(command: Command) -> io::Result<()> {
                 start::run(&sheet, &root, id, worktree, herdr::terminal_from_env())?;
             }
         }
+        Command::Land { id } => land::run(&sheet, &root, id, herdr::terminal_from_env())?,
         Command::Update {
             id,
             title,

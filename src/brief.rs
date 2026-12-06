@@ -12,7 +12,7 @@ use std::process::Command;
 use crate::jobsheet::JobSheet;
 use crate::repo::TaskRepo;
 use crate::task::{NewTask, Task};
-use crate::{data_dir, templates};
+use crate::{agent, data_dir, templates};
 
 /// Marks where the user's description goes in the template.
 const PLACEHOLDER: &str = "{{description}}";
@@ -147,23 +147,13 @@ pub fn model_from_env() -> Option<String> {
 /// Run Claude in this terminal with this brief, and wait for it to end.
 pub fn start_agent(brief: &str, model: Option<&str>) -> io::Result<()> {
     let status = Command::new("claude")
-        .args(claude_args(brief, model))
+        .args(agent::claude_args(brief, model))
         .status()
         .map_err(|e| io::Error::new(e.kind(), format!("could not run claude: {e}")))?;
     if !status.success() {
         return Err(io::Error::other(format!("claude failed ({status})")));
     }
     Ok(())
-}
-
-/// The arguments that start Claude with this brief and model.
-pub fn claude_args<'a>(brief: &'a str, model: Option<&'a str>) -> Vec<&'a str> {
-    let mut args = Vec::new();
-    if let Some(model) = model {
-        args.extend(["--model", model]);
-    }
-    args.push(brief);
-    args
 }
 
 #[cfg(test)]
@@ -351,18 +341,5 @@ mod tests {
             let err = placeholder_title(description).unwrap_err();
             assert_eq!(err.kind(), ErrorKind::InvalidInput);
         }
-    }
-
-    #[test]
-    fn claude_args_without_model() {
-        assert_eq!(claude_args("brief", None), ["brief"]);
-    }
-
-    #[test]
-    fn claude_args_with_model() {
-        assert_eq!(
-            claude_args("brief", Some("opus")),
-            ["--model", "opus", "brief"]
-        );
     }
 }

@@ -81,6 +81,14 @@ impl<R: TaskRepo> JobSheet<R> {
         Ok(task)
     }
 
+    /// Record that the herdr terminal `terminal` was dispatched to a task.
+    pub fn add_terminal(&self, id: u64, terminal: String) -> io::Result<Task> {
+        let mut task = self.get(id)?;
+        record_terminal(&mut task, terminal);
+        self.repo.save(&task)?;
+        Ok(task)
+    }
+
     /// Mark a task as started in `worktree`: record the worktree and set
     /// the status to in progress. `terminal` is the herdr terminal the agent
     /// will run in, if any, which is recorded on it. Fails if the task is

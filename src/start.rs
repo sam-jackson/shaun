@@ -7,28 +7,18 @@
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use crate::git::{git, is_worktree};
 use crate::jobsheet::{self, JobSheet};
 use crate::repo::TaskRepo;
 use crate::task::Task;
-use crate::{brief, data_dir, templates};
+use crate::{agent, brief, data_dir, templates};
 
 /// The folder, under the project root, that holds the task worktrees.
 pub const WORKTREE_DIR: &str = ".worktree";
 
 /// Longest title part of a worktree name, in characters.
 pub const MAX_SLUG_LEN: usize = 40;
-
-/// Optionally names the model Claude runs as, e.g. `opus` or `sonnet`.
-const MODEL_ENV: &str = "CLAUDE_WORK_AGENT";
-
-/// The placeholder a work template must contain, so the agent knows which
-/// task to report on.
-const ID_PLACEHOLDER: &str = "{{id}}";
-
-/// Shown in place of `{{notes}}` when a task has none yet.
-const NO_NOTES: &str = "(none yet)";
 
 /// Start an agent on a task: get its worktree ready, then run Claude there
 /// in this terminal until it ends.
@@ -43,9 +33,9 @@ pub fn run<R: TaskRepo>(
 ) -> io::Result<()> {
     let (task, path) = prepare(sheet, root, id, worktree, terminal)?;
     let template = templates::load(&data_dir::data_dir()?, templates::WORK)?;
-    let message = render(&template, &task, &brief::image_name_from_env())?;
+    let message = templates::render_task(&template, &task, &brief::image_name_from_env(), &[])?;
     println!("Starting task {id} in {}", path.display());
-    start_agent(&message, model_from_env().as_deref(), &path)
+    agent::run(&message, agent::work_model_from_env().as_deref(), &path)
 }
 
 /// Get a task ready for an agent: make (or reuse) its worktree, then record
@@ -81,12 +71,6 @@ pub fn prepare<R: TaskRepo>(
 /// The worktree recorded on a task, if it is still a git worktree.
 fn recorded_worktree(task: &Task) -> Option<PathBuf> {
     task.worktree.clone().filter(|path| is_worktree(path))
-}
-
-/// Whether `path` is a git worktree. A linked worktree has a `.git` file
-/// (the main checkout, a folder).
-fn is_worktree(path: &Path) -> bool {
-    path.join(".git").exists()
 }
 
 /// The worktree and branch name for a task: `t-<id>-<slug>`,
@@ -149,117 +133,9 @@ pub fn ensure_worktree(root: &Path, path: &Path, branch: &str) -> io::Result<()>
 
     let path = path.to_string_lossy();
     if branch_exists {
-        git(root, &["worktree", "add", "--quiet", &path, branch])
+        git(root, &["worktree", "add", "--quiet", &path, branch])?;
     } else {
-        git(root, &["worktree", "add", "--quiet", "-b", branch, &path])
-    }
-}
-
-/// Run git in `dir`, failing with git's own message if it fails.
-fn git(dir: &Path, args: &[&str]) -> io::Result<()> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .map_err(|e| io::Error::new(e.kind(), format!("could not run git: {e}")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(io::Error::other(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            stderr.trim()
-        )));
-    }
-    Ok(())
-}
-
-/// The agent's first message: the work template with the task and
-/// executable name filled in.
-///
-/// Placeholders: `{{id}}` (required), `{{title}}`, `{{body}}`, `{{notes}}`
-/// and `{{image-name}}`. Unknown ones are left as written.
-pub fn render(template: &str, task: &Task, image_name: &str) -> io::Result<String> {
-    if !template.contains(ID_PLACEHOLDER) {
-        return Err(io::Error::new(
-            ErrorKind::InvalidData,
-            format!("the work template does not contain {ID_PLACEHOLDER}"),
-        ));
-    }
-
-    let id = task.id.to_string();
-    let notes = format_notes(&task.notes);
-    let values = [
-        ("id", id.as_str()),
-        ("title", task.title.as_str()),
-        ("body", task.body.as_str()),
-        ("notes", notes.as_str()),
-        ("image-name", image_name),
-    ];
-    Ok(fill(template, &values))
-}
-
-/// Replace each `{{name}}` in `template` with its value, in one pass, so a
-/// value that happens to contain `{{...}}` (say a body that quotes a
-/// template) is left as written.
-fn fill(template: &str, values: &[(&str, &str)]) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(start) = rest.find("{{") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let value = after.find("}}").and_then(|end| {
-            let name = &after[..end];
-            values
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| (*value, end))
-        });
-        match value {
-            Some((value, end)) => {
-                out.push_str(value);
-                rest = &after[end + 2..];
-            }
-            None => {
-                // Not a placeholder we know: keep the `{{` and move on.
-                out.push_str("{{");
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The notes as a Markdown list, oldest first.
-fn format_notes(notes: &[String]) -> String {
-    if notes.is_empty() {
-        return NO_NOTES.to_string();
-    }
-    notes
-        .iter()
-        .map(|note| format!("- {note}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The model named by `$CLAUDE_WORK_AGENT`, if it is set and not empty.
-pub fn model_from_env() -> Option<String> {
-    std::env::var(MODEL_ENV)
-        .ok()
-        .filter(|model| !model.is_empty())
-}
-
-/// Run Claude in this terminal, in `worktree`, with this message, and wait
-/// for it to end.
-pub fn start_agent(message: &str, model: Option<&str>, worktree: &Path) -> io::Result<()> {
-    let status = Command::new("claude")
-        .args(brief::claude_args(message, model))
-        .current_dir(worktree)
-        .status()
-        .map_err(|e| io::Error::new(e.kind(), format!("could not run claude: {e}")))?;
-    if !status.success() {
-        return Err(io::Error::other(format!("claude failed ({status})")));
+        git(root, &["worktree", "add", "--quiet", "-b", branch, &path])?;
     }
     Ok(())
 }
@@ -268,9 +144,11 @@ pub fn start_agent(message: &str, model: Option<&str>, worktree: &Path) -> io::R
 mod tests {
     use std::fs;
 
+    use std::process::Command;
+
     use super::*;
-    use crate::repo::fs::FsRepo;
-    use crate::task::{NewTask, Status};
+    use crate::task::Status;
+    use crate::testing::{add, repo, sheet};
 
     fn task(id: u64, title: &str) -> Task {
         Task {
@@ -318,79 +196,12 @@ mod tests {
     }
 
     #[test]
-    fn render_fills_in_every_placeholder() {
-        let mut task = task(7, "Title");
-        task.body = "The body".to_string();
-        task.notes = vec!["one".to_string(), "two".to_string()];
-
-        let message = render(
-            "{{id}} {{title}}\n{{body}}\n{{notes}}\n`{{image-name}} update {{id}}`",
-            &task,
-            "shaun",
-        )
-        .unwrap();
-        assert_eq!(message, "7 Title\nThe body\n- one\n- two\n`shaun update 7`");
-    }
-
-    #[test]
-    fn render_says_when_there_are_no_notes() {
-        let message = render("{{id}}: {{notes}}", &task(1, "t"), "shaun").unwrap();
-        assert_eq!(message, format!("1: {NO_NOTES}"));
-    }
-
-    #[test]
-    fn render_leaves_placeholders_in_values_alone() {
-        let mut task = task(1, "about {{id}}");
-        task.body = "uses {{image-name}}".to_string();
-
-        let message = render("{{id}} {{title}} {{body}}", &task, "shaun").unwrap();
-        assert_eq!(message, "1 about {{id}} uses {{image-name}}");
-    }
-
-    #[test]
-    fn render_leaves_unknown_placeholders_alone() {
-        let message = render("{{id}} {{other}} {{ {{id}}", &task(1, "t"), "shaun").unwrap();
-        assert_eq!(message, "1 {{other}} {{ 1");
-    }
-
-    #[test]
-    fn render_rejects_template_without_id() {
-        let err = render("no id here", &task(1, "t"), "shaun").unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
-    }
-
-    #[test]
     fn default_template_renders() {
         let template = include_str!("../templates/work.md");
-        let message = render(template, &task(4, "Title"), "shaun").unwrap();
+        let message = templates::render_task(template, &task(4, "Title"), "shaun", &[]).unwrap();
         assert!(message.contains("shaun update 4 --status review"));
         assert!(!message.contains("--status done"));
         assert!(!message.contains("{{"));
-    }
-
-    /// A git repository with one commit, so worktrees can be added.
-    fn repo() -> tempfile::TempDir {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        git(root, &["init", "--quiet"]).unwrap();
-        git(
-            root,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "--quiet",
-                "--allow-empty",
-                "-m",
-                "init",
-            ],
-        )
-        .unwrap();
-        tmp
     }
 
     fn current_branch(dir: &Path) -> String {
@@ -438,23 +249,6 @@ mod tests {
         ensure_worktree(repo.path(), &path, "t-1-x").unwrap();
 
         assert_eq!(current_branch(&path), "t-1-x");
-    }
-
-    /// A job sheet kept in `data`, for the project at `root`.
-    fn sheet(data: &Path, root: &Path) -> JobSheet<FsRepo> {
-        JobSheet::new(FsRepo::new(data.to_path_buf(), root.to_path_buf()))
-    }
-
-    fn add(sheet: &JobSheet<FsRepo>, title: &str) -> Task {
-        sheet
-            .add(
-                NewTask {
-                    title: title.to_string(),
-                    body: String::new(),
-                },
-                None,
-            )
-            .unwrap()
     }
 
     #[test]

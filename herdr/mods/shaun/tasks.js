@@ -8,6 +8,8 @@ import { clean, label } from "./label.js";
 // The dialog's Start button gets the task's worktree ready with
 // `shaun start <id> --prepare`, then opens a tab running `shaun start <id>`
 // in the herdr space for that worktree, making the space if there is none.
+// Its Land button, for a task in review, opens a tab running
+// `shaun land <id>`, whose agent puts the task's branch onto its parent branch.
 //
 // Under each task are the herdr agents dispatched to it that herdr can
 // still find: shaun records the terminal of each (`terminals` on the task)
@@ -241,7 +243,8 @@ function openTask(task, project, command) {
  * The dialog for one task: its title, status, where it sits, its full text,
  * its live agents and its notes. Esc or the close button shuts it. Its Start
  * button (see canStart and startTask) runs `shaun start <id>` in a new tab
- * in the task's worktree space. The task is a
+ * in the task's worktree space. Its Land button (see canLand and landTask)
+ * runs `shaun land <id>` in a new tab in the same space. The task is a
  * snapshot from when it was opened; its agents are looked up live, so their
  * status stays current, and the view redraws every 30s to keep their times
  * current (see main.js).
@@ -270,6 +273,12 @@ export function taskDetails(t, { task, project, command, overlay }) {
             .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
             .on_click(() => { void startTask(task, project, command, overlay); })
             .child(div().child("Start"))))
+        .when(canLand(task, project, command), (el) => el.child(
+          Button.new("task-land").flex_none().h(28).px(12).flex().items_center().justify_center()
+            .rounded(6).text_size(12.5).cursor_pointer()
+            .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
+            .on_click(() => landTask(task, command, overlay))
+            .child(div().child("Land"))))
         .child(
           div().id("task-close").flex_none().p(4).rounded(6).cursor_pointer()
             .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -323,16 +332,46 @@ async function startTask(task, project, command, overlay) {
       notify({ title: `Couldn't start task ${task.id}`, body: error, level: "error" });
       return;
     }
-    const argv = [command.command, ...command.args, "start", String(task.id)];
-    const space = worktreeSpace(spaces(), worktree);
-    if (space) {
-      run("tab.new", { space: space.id, name: tabName(task), folder: worktree, argv });
-    } else {
-      run("space.new", { name: baseName(worktree), folder: worktree, tab: tabName(task), argv });
-    }
+    openInWorktree(task, worktree, [command.command, ...command.args, "start", String(task.id)]);
     closeOverlay(overlay);
   } finally {
     starting.delete(task.id);
+  }
+}
+
+/**
+ * Whether the dialog shows Land: a task in review (the agent has finished;
+ * landing it is the client accepting it) that has a worktree, once the
+ * panel has read the project and the command, and only for a project on
+ * this computer, as for Start. It shows beside Start, which sends the work
+ * back to the agent instead.
+ */
+export function canLand(task, project, command) {
+  return task.status === "review" && Boolean(task.worktree)
+    && project != null && command != null && project.machine === null;
+}
+
+// Land a task: open a tab running `shaun land <id>` in the herdr space for
+// the task's worktree, as Start does (making the space if there is none),
+// then close the dialog. That `shaun land` checks the task can be landed,
+// records the tab's terminal on it and runs the landing agent in the
+// worktree; if it refuses, its tab says why. The tab takes focus, so the
+// client sees the agent at work and can answer it.
+function landTask(task, command, overlay) {
+  openInWorktree(task, task.worktree, [command.command, ...command.args, "land", String(task.id)]);
+  closeOverlay(overlay);
+}
+
+// Open a tab for a task running `argv`, named after the task, in the
+// space whose folder is `worktree`, or in a new space for it, named after
+// the worktree's folder, if there is none. The tab stays open after its
+// program exits, as herdr's agent tabs do, and takes focus, the default.
+function openInWorktree(task, worktree, argv) {
+  const space = worktreeSpace(spaces(), worktree);
+  if (space) {
+    run("tab.new", { space: space.id, name: tabName(task), folder: worktree, argv });
+  } else {
+    run("space.new", { name: baseName(worktree), folder: worktree, tab: tabName(task), argv });
   }
 }
 

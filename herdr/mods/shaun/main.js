@@ -14,6 +14,9 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 //   ready (`shaun start <id> --prepare`), opens a tab running
 //   `shaun start <id>` in the herdr space for that worktree (making the
 //   space if there is none), then closes the dialog. See startTask.
+//   For a task in review, its Land button opens a tab running
+//   `shaun land <id>` in that same worktree space, then closes the dialog.
+//   See landTask.
 // - Under each task, in the panel and its dialog, the herdr agents
 //   dispatched to it that are still live (see liveAgents in tasks.js).
 //   Each line looks like a row of herdr's Agents list: the program's icon,
