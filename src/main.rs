@@ -65,6 +65,11 @@ enum Command {
         /// Where to put the worktree [default: .worktree/t-<id>-<title>]
         #[arg(long)]
         worktree: Option<PathBuf>,
+
+        /// Only get the worktree ready and mark the task in progress, then
+        /// print the worktree's path instead of running the agent
+        #[arg(long)]
+        prepare: bool,
     },
 
     /// Update a task as work progresses
@@ -158,13 +163,24 @@ fn run(command: Command) -> io::Result<()> {
         Command::Brief { description } => {
             brief::run(&sheet, &description, herdr::terminal_from_env())?
         }
-        Command::Start { id, worktree } => {
+        Command::Start {
+            id,
+            worktree,
+            prepare,
+        } => {
             // A path the user typed is relative to where they ran shaun.
             let worktree = match worktree {
                 Some(path) => Some(env::current_dir()?.join(path)),
                 None => None,
             };
-            start::run(&sheet, &root, id, worktree, herdr::terminal_from_env())?;
+            if prepare {
+                // No agent runs here, so no terminal is recorded: the
+                // `shaun start` that runs the agent records its own.
+                let (_, path) = start::prepare(&sheet, &root, id, worktree, None)?;
+                println!("{}", path.display());
+            } else {
+                start::run(&sheet, &root, id, worktree, herdr::terminal_from_env())?;
+            }
         }
         Command::Update {
             id,

@@ -1,12 +1,13 @@
 import { div, image, svg } from "gpui-kit";
 import { Button, v_flex, h_flex, TextView } from "gpui-base";
-import { agents, closeOverlay, exec, home, openOverlay, panes, run, spaces, terminals } from "herdr";
+import { agents, closeOverlay, exec, home, notify, openOverlay, panes, run, spaces, terminals } from "herdr";
 import { clean, label } from "./label.js";
 
 // The Tasks panel's list and a task's dialog: the project's job sheet, read
 // with `shaun list --json`. The mod never writes the job sheet: shaun does.
-// The dialog's Start button opens a herdr tab running `shaun start <id>`,
-// which makes or reuses the task's worktree and runs an agent in it.
+// The dialog's Start button gets the task's worktree ready with
+// `shaun start <id> --prepare`, then opens a tab running `shaun start <id>`
+// in the herdr space for that worktree, making the space if there is none.
 //
 // Under each task are the herdr agents dispatched to it that herdr can
 // still find: shaun records the terminal of each (`terminals` on the task)
@@ -239,7 +240,8 @@ function openTask(task, project, command) {
 /**
  * The dialog for one task: its title, status, where it sits, its full text,
  * its live agents and its notes. Esc or the close button shuts it. Its Start
- * button (see canStart) runs `shaun start <id>` in a new tab. The task is a
+ * button (see canStart and startTask) runs `shaun start <id>` in a new tab
+ * in the task's worktree space. The task is a
  * snapshot from when it was opened; its agents are looked up live, so their
  * status stays current, and the view redraws every 30s to keep their times
  * current (see main.js).
@@ -267,7 +269,7 @@ export function taskDetails(t, { task, project, command, overlay }) {
           Button.new("task-start").flex_none().h(28).px(12).flex().items_center().justify_center()
             .rounded(6).text_size(12.5).cursor_pointer()
             .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
-            .on_click(() => startTask(task, project, command, overlay))
+            .on_click(() => { void startTask(task, project, command, overlay); })
             .child(div().child("Start"))))
         .child(
           div().id("task-close").flex_none().p(4).rounded(6).cursor_pointer()
@@ -300,17 +302,83 @@ function canStart(task, project, command) {
   return task.status !== "done" && project != null && command != null && project.machine === null;
 }
 
-// Open a herdr tab in the project's folder running `shaun start <id>`, then
-// close the dialog. shaun resolves the repository root itself, and the tab
-// stays open after the agent exits, as herdr's agent tabs do. Focus is left
-// on the new tab, the default.
-function startTask(task, project, command, overlay) {
-  run("tab.new", {
-    name: tabName(task),
-    folder: project.folder,
-    argv: [command.command, ...command.args, "start", String(task.id)],
-  });
-  closeOverlay(overlay);
+// Tasks whose Start is under way, so a second click doesn't start another.
+const starting = new Set();
+
+// Start an agent on a task in its worktree's own herdr space. First
+// `shaun start <id> --prepare` makes or reuses the worktree, marks the task
+// in progress and prints the worktree's path; shaun alone knows where a
+// task's worktree goes. Then a tab running `shaun start <id>` opens in the
+// space whose folder is that worktree, or in a new space for it, named
+// after the worktree's folder, if there is none. That `shaun start` reuses
+// the worktree, records the tab's terminal on the task and runs the agent.
+// The tab stays open after the agent exits, as herdr's agent tabs do, and
+// takes focus, the default. The dialog then closes. If preparing fails,
+// nothing opens: the dialog stays, and a toast says why.
+async function startTask(task, project, command, overlay) {
+  if (starting.has(task.id)) return;
+  starting.add(task.id);
+  try {
+    const { worktree, error } = await prepareWorktree(task, project, command);
+    if (error) {
+      notify({ title: `Couldn't start task ${task.id}`, body: error, level: "error" });
+      return;
+    }
+    const argv = [command.command, ...command.args, "start", String(task.id)];
+    const space = worktreeSpace(spaces(), worktree);
+    if (space) {
+      run("tab.new", { space: space.id, name: tabName(task), folder: worktree, argv });
+    } else {
+      run("space.new", { name: baseName(worktree), folder: worktree, tab: tabName(task), argv });
+    }
+    closeOverlay(overlay);
+  } finally {
+    starting.delete(task.id);
+  }
+}
+
+/**
+ * Runs `<command> <args...> start <id> --prepare` in the project's folder.
+ * Resolves with `{ worktree }`, the worktree's absolute path, or `{ error }`:
+ * a message to show. Never rejects.
+ */
+async function prepareWorktree(task, { folder, machine }, { command, args }) {
+  let result;
+  try {
+    result = await exec(command, [...args, "start", String(task.id), "--prepare"], {
+      cwd: folder,
+      on: machine,
+      timeout: 30000,
+    });
+  } catch (e) {
+    return { error: `Couldn't run ${command}: ${e?.message ?? e}` };
+  }
+  if (result.code !== 0) {
+    return { error: result.stderr.trim() || `shaun start --prepare failed (exit code ${result.code})` };
+  }
+  const worktree = result.stdout.trim();
+  if (!worktree.startsWith("/")) {
+    return { error: `shaun start --prepare printed no worktree path: ${JSON.stringify(worktree)}` };
+  }
+  return { worktree };
+}
+
+/**
+ * The space on this computer whose folder is `worktree`, or null. The
+ * first one wins if there are several.
+ */
+export function worktreeSpace(list, worktree) {
+  const want = trimSlash(worktree);
+  return list.find((s) => s.machine === null && trimSlash(s.folder ?? "") === want) ?? null;
+}
+
+function trimSlash(path) {
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+// The last part of a path: a worktree's folder name, `t-<id>-<slug>`.
+function baseName(path) {
+  return trimSlash(path).split("/").pop();
 }
 
 // A short name for the task's tab: its id and title, cut to fit a tab.

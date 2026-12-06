@@ -10,8 +10,10 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 //   sheet of the focused terminal's folder. The shaun layout puts it in its
 //   panel stack, and the tab bar (shaun-tabs) has a Tasks button for it.
 // - A dialog for one task (props `{ task, project, command }`), opened by
-//   clicking a task in the panel. Its Start button opens a new herdr tab in
-//   the project's folder running `shaun start <id>`, then closes the dialog.
+//   clicking a task in the panel. Its Start button gets the task's worktree
+//   ready (`shaun start <id> --prepare`), opens a tab running
+//   `shaun start <id>` in the herdr space for that worktree (making the
+//   space if there is none), then closes the dialog. See startTask.
 // - Under each task, in the panel and its dialog, the herdr agents
 //   dispatched to it that are still live (see liveAgents in tasks.js).
 //   Each line looks like a row of herdr's Agents list: the program's icon,
@@ -26,8 +28,8 @@ import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 // The panel reads tasks with `shaun list --json` in the focused terminal's
 // folder when it is shown, when that folder changes and every few seconds
 // after, so a change made with `shaun` shows within POLL_MS. The panel
-// doesn't write the job sheet; a task's Start and a brief start an agent,
-// which may.
+// doesn't write the job sheet itself; shaun does, when a task's Start or a
+// brief runs it.
 //
 // `<app home>/shaun.json` can name the command to run in place of `shaun`,
 // and arguments to put before shaun's own:

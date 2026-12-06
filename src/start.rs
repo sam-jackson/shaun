@@ -476,6 +476,24 @@ mod tests {
     }
 
     #[test]
+    fn prepare_again_reuses_worktree_and_records_no_terminal() {
+        // What `shaun start --prepare` does: the herdr mod runs it before it
+        // opens the agent's tab, then `shaun start` runs it again there.
+        let repo = repo();
+        let root = repo.path().canonicalize().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let sheet = sheet(data.path(), &root);
+        let task = add(&sheet, "Fix it");
+
+        let (_, first) = prepare(&sheet, &root, task.id, None, None).unwrap();
+        let (task, again) = prepare(&sheet, &root, task.id, None, Some("t7".into())).unwrap();
+
+        assert_eq!(again, first);
+        assert_eq!(task.status, Status::InProgress);
+        assert_eq!(task.terminals, vec!["t7".to_string()]);
+    }
+
+    #[test]
     fn prepare_uses_given_worktree_and_tidies_its_path() {
         let repo = repo();
         let root = repo.path().canonicalize().unwrap();

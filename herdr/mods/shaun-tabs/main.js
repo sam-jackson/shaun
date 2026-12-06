@@ -132,7 +132,9 @@ export default class Tabs extends View {
   }
 
   // The first space follows the saved layout clicks. Only a space switch
-  // restores a panel from the tab row's own store.
+  // restores a panel from the tab row's own store. A space with nothing
+  // stored (a new one, such as a task's worktree space from the Tasks
+  // panel's Start) keeps the panel that was showing.
   syncPanel(space, panel, body, enabled, cx) {
     if (!space || !panel) return;
     const now = shownPanel(panel, body);
@@ -141,7 +143,7 @@ export default class Tabs extends View {
       const switching = this.space !== undefined;
       this.space = space.id;
       this.pending = null;
-      const want = enabled.includes(stored) ? stored : null;
+      const want = stored === undefined ? now : enabled.includes(stored) ? stored : null;
       if (switching && want !== now) {
         this.showPanel(want, cx);
         return;
