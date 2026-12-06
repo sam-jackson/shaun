@@ -70,6 +70,10 @@ enum Command {
         /// The task to update
         id: u64,
 
+        /// Replace the task's full specification
+        #[arg(long)]
+        body: Option<String>,
+
         /// A progress note to record on the task
         #[arg(long)]
         note: Option<String>,
@@ -159,12 +163,20 @@ fn run(command: Command) -> io::Result<()> {
             };
             start::run(&sheet, &root, id, worktree, herdr::terminal_from_env())?;
         }
-        Command::Update { id, note, status } => {
-            if note.is_none() && status.is_none() {
+        Command::Update {
+            id,
+            body,
+            note,
+            status,
+        } => {
+            if body.is_none() && note.is_none() && status.is_none() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "nothing to update: pass --note or --status",
+                    "nothing to update: pass --body, --note or --status",
                 ));
+            }
+            if let Some(body) = body {
+                sheet.set_body(id, body)?;
             }
             if let Some(note) = note {
                 sheet.add_note(id, note)?;
