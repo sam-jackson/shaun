@@ -10,6 +10,10 @@ import { loadTools } from "./tools.js";
 // - The Tasks panel, beside the terminals like Files and Changes: the job
 //   sheet of the focused terminal's folder. The shaun layout puts it in its
 //   panel stack, and the tab bar (shaun-tabs) has a Tasks button for it.
+//   It lists the open tasks, then a grey-bordered Done panel of the done
+//   tasks whose worktree's herdr space is still open, with a Close all
+//   button at its top right and a × beside each task's status, which close
+//   the spaces (see leftoverTasks and donePanel in tasks.js).
 // - A dialog for one task (props `{ task, project, command, tools }`),
 //   opened by clicking a task in the panel. Its Start button gets the task's
 //   worktree ready (`shaun start <id> --prepare`), opens a tab running

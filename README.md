@@ -65,7 +65,7 @@ Together they give you one place to see who is working and one place to see what
 2. Open a terminal in your project and press Tasks in the tab bar. The Tasks panel shows the project's job sheet.
 3. Press New brief in the panel's header, describe the task and submit. A new tab runs the briefing agent: answer its questions there. When it is done, the task shows in the panel as Todo, with its specification.
 4. Click the task to open its dialog, read the specification, and press Start. shaun makes the task's worktree, opens a herdr space for it, and runs the working agent in a tab there.
-5. The panel shows each task's status (Working, Needs you, Review) and the agents working on it; click an agent to go to it. When the task is in Review, open its dialog to review the diff (below) or press Land to accept the work.
+5. The panel shows each task's status (Working, Needs you, Review) and the agents working on it; click an agent to go to it. A done task whose worktree's herdr space is still open is listed at the bottom in a Done panel, with a × beside its status and a Close all button in the panel's top right that close the space. When the task is in Review, open its dialog to review the diff (below) or press Land to accept the work.
 
 ### Reviewing a diff
 

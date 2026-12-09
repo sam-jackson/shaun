@@ -4,7 +4,7 @@ import { agents, closeOverlay, exec, home, notify, openOverlay, panes, run, spac
 import { clean, label } from "./label.js";
 import { canDiff, diffButton } from "./diff.js";
 import { canUseTools, toolsMenu } from "./tools.js";
-import { openInWorktree } from "./worktree.js";
+import { openInWorktree, worktreeSpace } from "./worktree.js";
 
 // The Tasks panel's list and a task's dialog: the project's job sheet, read
 // with `shaun list --json`. The mod never writes the job sheet: shaun does.
@@ -14,6 +14,11 @@ import { openInWorktree } from "./worktree.js";
 // Its Land button, for a task in review, opens a tab running
 // `shaun land <id>`, whose agent puts the task's branch onto its parent branch.
 // Its Tools drop-down (see tools.js) runs a tool on the task's work.
+//
+// Done tasks whose worktree still has an open herdr space are listed after
+// the open tasks, in a Done panel with a Close all button; each also has a ×
+// beside its status that closes its space (see leftoverTasks, donePanel and
+// closeButton).
 //
 // Under each task are the herdr agents and tools dispatched to it that
 // herdr can still find: shaun records the terminal of each (`terminals` on
@@ -80,6 +85,24 @@ export function openTasks(tasks) {
 }
 
 /**
+ * The done tasks the panel lists after the open ones, by id: those with a
+ * worktree whose space is open on this computer (so none for a project on
+ * another machine). Each is `{ task, space }`. The spaces come from herdr's
+ * live state, so a closed space drops its task at the next render.
+ */
+export function leftoverTasks(tasks, project) {
+  if (project?.machine != null) return [];
+  const open = spaces();
+  return tasks
+    .filter((task) => task.status === "done" && task.worktree)
+    .sort((a, b) => a.id - b.id)
+    .flatMap((task) => {
+      const space = worktreeSpace(open, task.worktree);
+      return space ? [{ task, space }] : [];
+    });
+}
+
+/**
  * The list of tasks, or a message in its place. `state` is `{ tasks, error }`:
  * `tasks` is null until the first load, and `error` is the last load's
  * message, shown above any tasks. `tools` is what loadTools gave, or null
@@ -87,15 +110,33 @@ export function openTasks(tasks) {
  */
 export function taskList(t, { tasks, error, project, command, tools }) {
   const rows = tasks ? openTasks(tasks) : [];
+  const leftovers = tasks ? leftoverTasks(tasks, project) : [];
 
   return v_flex().id("task-list").flex_1().min_h(0).p(8).gap(2).overflow_y_scrollbar()
     .when(error !== null, (el) => el.child(
       div().p(8).mb(4).rounded(6).bg(t.raised).text_color(t.blocked).child(error)))
     .when(tasks === null && error === null, (el) =>
       el.child(div().p(4).text_color(t.dim).child("Loading tasks…")))
-    .when(tasks !== null && rows.length === 0, (el) =>
+    .when(tasks !== null && rows.length === 0 && leftovers.length === 0, (el) =>
       el.child(div().p(4).text_color(t.dim).child(tasks.length === 0 ? "No tasks yet." : "No open tasks.")))
-    .children(rows.map((task) => taskRow(t, task, project, command, tools)));
+    .children(rows.map((task) => taskRow(t, task, project, command, tools)))
+    .when(leftovers.length > 0, (el) => el.child(donePanel(t, leftovers, project, command, tools)));
+}
+
+// The panel of done tasks whose space is still open: a grey-bordered box,
+// headed "Done" with a Close all button at its right that closes every one
+// of those spaces (herdr asks first for each with programs running).
+function donePanel(t, leftovers, project, command, tools) {
+  return v_flex().id("done-panel").flex_none().mt(8).rounded(8).border_1().border_color(t.border)
+    .child(h_flex().px(10).py(6).gap(8).items_center()
+      .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Done"))
+      .child(Button.new("done-close-all").flex_none().h(24).px(10).flex().items_center().justify_center()
+        .rounded(6).text_size(11.5).cursor_pointer().border_1().border_color(t.border)
+        .bg(t.raised).text_color(t.foreground).hover((s) => s.bg(t.hover))
+        .on_click(() => { for (const { space } of leftovers) run("space.close", { id: space.id }); })
+        .child(div().child("Close all"))))
+    .child(v_flex().p(4).gap(2)
+      .children(leftovers.map(({ task, space }) => taskRow(t, task, project, command, tools, space))));
 }
 
 // The herdr agent statuses a line shows an icon for (see agentStatusIcon).
@@ -215,21 +256,34 @@ function statusBadge(t, task) {
 }
 
 // A task's row, and under it a line for each of its live agents. A task
-// with none is just the row.
-function taskRow(t, task, project, command, tools) {
+// with none is just the row. Given its open `space` (a done task), a close
+// button follows the status badge.
+function taskRow(t, task, project, command, tools, space = null) {
   const row = h_flex().id(`task-${task.id}`).px(8).py(6).gap(10).items_center().rounded(6)
     .cursor_pointer().hover((s) => s.bg(t.hover))
     .on_click(() => openTask(task, project, command, tools))
     .child(div().min_w(24).flex_none().text_color(t.dim).child(String(task.id)))
     .child(div().flex_1().min_w(0).truncate().child(task.title))
-    .child(statusBadge(t, task));
+    .child(statusBadge(t, task))
+    .when(Boolean(space), (el) => el.child(closeButton(t, task, space)));
   const live = liveAgents(task, project?.machine ?? null);
   if (live.length === 0) return row;
   // Indented past the id column, so the lines sit under the title.
   return v_flex().id(`task-${task.id}-group`).flex_none()
     .child(row)
-    .child(v_flex().pl(26).children(live.map((a) =>
-      agentLine(t, `task-${task.id}-agent-${a.address}`, a, true, () => focusAgent(a)))));
+    .child(v_flex().pl(26)
+      .children(live.map((a) =>
+        agentLine(t, `task-${task.id}-agent-${a.address}`, a, true, () => focusAgent(a)))));
+}
+
+// Close a done task's space. Without `confirmed`, herdr asks first when
+// programs are running in it. Only the space closes: the job sheet, the
+// worktree and the branch stay.
+function closeButton(t, task, space) {
+  return div().id(`task-${task.id}-close-space`).flex_none().p(4).rounded(6).cursor_pointer()
+    .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); run("space.close", { id: space.id }); })
+    .child(svg("mods/pane/close.svg").size(12));
 }
 
 // Show a task in a dialog: this mod again, given the task to show, the
