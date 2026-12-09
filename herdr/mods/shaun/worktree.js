@@ -2,7 +2,8 @@ import { run, spaces } from "herdr";
 
 // Opening a tab in a task's worktree, for Start, Land and the tools.
 
-// Open a tab running `argv`, named `name` (by default after the task), in
+// Open a tab running `argv`, named `name` (by default after the task; null
+// for no name, so herdr names the tab after its program's live title), in
 // the space whose folder is `worktree`, or in a new space for it, named
 // after the worktree's folder, if there is none. The tab stays open after
 // its program exits, as herdr's agent tabs do, and takes focus unless
@@ -10,10 +11,15 @@ import { run, spaces } from "herdr";
 export function openInWorktree(task, worktree, argv, name = tabName(task), focus = true) {
   const space = worktreeSpace(spaces(), worktree);
   if (space) {
-    run("tab.new", { space: space.id, name, folder: worktree, argv, focus });
+    run("tab.new", { space: space.id, ...named(name), folder: worktree, argv, focus });
   } else {
-    run("space.new", { name: baseName(worktree), folder: worktree, tab: name, argv, focus });
+    run("space.new", { name: baseName(worktree), folder: worktree, ...named(name, "tab"), argv, focus });
   }
+}
+
+// `{ [key]: name }`, or nothing for an absent name: an unnamed tab.
+function named(name, key = "name") {
+  return name == null ? {} : { [key]: name };
 }
 
 /**

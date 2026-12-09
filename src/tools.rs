@@ -35,6 +35,11 @@ pub struct Tool {
     /// The program and its arguments
     #[serde(skip)]
     pub command: &'static [&'static str],
+
+    /// Whether the tool is an agent (Claude Code), which sets its own
+    /// terminal title to its topic: the herdr mod opens its tab unnamed so
+    /// that title shows, where any other tool's tab is named after it
+    pub agent: bool,
 }
 
 /// The tools there are, in the order they are listed.
@@ -45,6 +50,7 @@ pub const TOOLS: &[Tool] = &[
         // Against the fork point, so it shows the task's committed and
         // uncommitted changes, and nothing changed only on that branch since.
         command: &["git", "diff", "--merge-base", "{{root-branch}}"],
+        agent: false,
     },
     Tool {
         name: "git-difftool",
@@ -56,26 +62,31 @@ pub const TOOLS: &[Tool] = &[
             "--merge-base",
             "{{root-branch}}",
         ],
+        agent: false,
     },
     Tool {
         name: "idealite",
         description: "Open the worktree in IntelliJ IDEA Lite",
         command: &["idealite", "."],
+        agent: false,
     },
     Tool {
         name: "idea",
         description: "Open the worktree in IntelliJ IDEA",
         command: &["idea", "."],
+        agent: false,
     },
     Tool {
         name: "bash",
         description: "Open a bash shell in the worktree",
         command: &["bash"],
+        agent: false,
     },
     Tool {
         name: "claude",
         description: "Start Claude Code in the worktree",
         command: &["claude"],
+        agent: true,
     },
 ];
 
@@ -287,6 +298,7 @@ mod tests {
             "{{root}}",
             "{{root-branch}}",
         ],
+        agent: false,
     };
 
     /// A project with a `base` branch and task 1 started on it, and the
@@ -336,11 +348,11 @@ mod tests {
     }
 
     #[test]
-    fn list_json_has_name_and_description_only() {
+    fn list_json_has_name_description_and_agent() {
         let json: serde_json::Value = serde_json::from_str(&list_json(&[ECHO]).unwrap()).unwrap();
         assert_eq!(
             json,
-            serde_json::json!([{ "name": "echo", "description": "Echo the placeholders" }])
+            serde_json::json!([{ "name": "echo", "description": "Echo the placeholders", "agent": false }])
         );
     }
 

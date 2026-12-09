@@ -10,7 +10,7 @@ import { openInWorktree, shortName } from "./worktree.js";
 
 /**
  * Runs `<command> <args...> tools --json` on this computer. Resolves with
- * `{ tools }`, a list of `{ name, description }`, or `{ error }`: a message
+ * `{ tools }`, a list of `{ name, description, agent }`, or `{ error }`: a message
  * to show in place of the list. Never rejects.
  */
 export async function loadTools({ command, args }) {
@@ -53,7 +53,7 @@ export function toolsMenu(t, task, command, tools, overlay) {
         .cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          openTool(task, command, tool.name, overlay);
+          openTool(task, command, tool, overlay);
         })
         .child(div().text_size(12.5).font_medium().child(tool.name))
         .when(Boolean(tool.description), (el) => el.child(
@@ -75,10 +75,13 @@ export function toolsMenu(t, task, command, tools, overlay) {
 // Open a tab running `shaun tool <id> <name>` in the herdr space for the
 // task's worktree, as Start does (making the space if there is none), then
 // close the dialog. The new tab gets focus, so the tool can be used
-// straight away, and stays open after the tool exits.
-function openTool(task, command, name, overlay) {
+// straight away, and stays open after the tool exits. The tab is named
+// `<name> <id>`, except for an agent tool (`agent` in `shaun tools --json`,
+// the claude tool): its tab is left unnamed, so herdr and the tab bar show
+// the agent's live topic, which a name would hide.
+function openTool(task, command, tool, overlay) {
   openInWorktree(task, task.worktree,
-    [command.command, ...command.args, "tool", String(task.id), name],
-    shortName(`${name} ${task.id}`));
+    [command.command, ...command.args, "tool", String(task.id), tool.name],
+    tool.agent === true ? null : shortName(`${tool.name} ${task.id}`));
   closeOverlay(overlay);
 }
