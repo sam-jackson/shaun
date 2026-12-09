@@ -2,6 +2,14 @@
 name = "shaun"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "A foreman for AI agents, built for herdr: manage and dispatch tasks for your projects."
+license = "Apache-2.0"
+repository = "https://github.com/sam-jackson/shaun"
+readme = "README.md"
+keywords = ["ai", "agents", "claude", "tasks", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["/scripts/"]
 
 [[bin]]
 name = "shaun"
