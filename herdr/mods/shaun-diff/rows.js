@@ -64,3 +64,96 @@ export function statusLabel(file) {
   if (file.status === "renamed") return `renamed from ${file.old_path}`;
   return file.status === "modified" ? "" : file.status;
 }
+
+/**
+ * A file's rows as one flat list, across its hunks, so a selection can cross
+ * hunk boundaries. Each entry is a row of `fileSections` with its `index` in
+ * the list, its `hunk` (the section's index) and `header`, the hunk's header
+ * text on the hunk's first row and null elsewhere.
+ */
+export function flatRows(sections) {
+  const rows = [];
+  sections.forEach((section, hunk) => {
+    section.rows.forEach((row, i) => {
+      rows.push({ ...row, index: rows.length, hunk, header: i === 0 ? section.header : null });
+    });
+  });
+  return rows;
+}
+
+/**
+ * The whole lines a drag from row `anchor` to row `current` picks on `side`
+ * ("old" or "new") of a file's flat rows: `{ first, last, start, end }`, the
+ * rows at each end that have a line on that side and those lines' numbers
+ * (inclusive, `start <= end`). Padding cells have no line on the side and are
+ * skipped, so are never an end of the range. Null when no row between has one.
+ * The indexes are clamped to the file.
+ */
+export function selectionRange(rows, side, anchor, current) {
+  const key = side === "old" ? "left" : "right";
+  const lo = Math.max(0, Math.min(anchor, current));
+  const hi = Math.min(rows.length - 1, Math.max(anchor, current));
+  let first = -1;
+  let last = -1;
+  for (let i = lo; i <= hi; i++) {
+    if (rows[i][key] === null) continue;
+    if (first < 0) first = i;
+    last = i;
+  }
+  if (first < 0) return null;
+  return { first, last, start: rows[first][key].number, end: rows[last][key].number };
+}
+
+/** Whether row `index` is inside a range from `selectionRange`. */
+export function inRange(range, rows, side, index) {
+  if (range === null || index < range.first || index > range.last) return false;
+  return rows[index][side === "old" ? "left" : "right"] !== null;
+}
+
+/**
+ * The index of the row a comment hangs under: the row of its `end` line on
+ * its side. -1 when that line isn't in the rows.
+ */
+export function commentRow(rows, comment) {
+  const key = comment.side === "old" ? "left" : "right";
+  return rows.findIndex((row) => row[key] !== null && row[key].number === comment.end);
+}
+
+/** The comments of `file` by the row they hang under: a Map of index to comments, in order made. */
+export function commentsByRow(rows, comments, file) {
+  const byRow = new Map();
+  for (const comment of comments) {
+    if (comment.file !== file) continue;
+    const index = commentRow(rows, comment);
+    if (index < 0) continue;
+    if (!byRow.has(index)) byRow.set(index, []);
+    byRow.get(index).push(comment);
+  }
+  return byRow;
+}
+
+/** Whether a comment covers the line `number` on `side`, for tinting. */
+export function covers(comment, side, number) {
+  return comment.side === side && number >= comment.start && number <= comment.end;
+}
+
+/**
+ * The comment conversations: one `{ first, replies }` per comment that isn't a
+ * reply, in the order made, with the replies to it (`reply_to`) in the order
+ * made. A reply whose first comment isn't there starts a conversation of its own.
+ */
+export function threads(comments) {
+  const ids = new Set(comments.map((c) => c.id));
+  const byFirst = new Map();
+  const out = [];
+  for (const comment of comments) {
+    if (comment.reply_to && ids.has(comment.reply_to)) {
+      byFirst.get(comment.reply_to)?.replies.push(comment);
+    } else {
+      const thread = { first: comment, replies: [] };
+      byFirst.set(comment.id, thread);
+      out.push(thread);
+    }
+  }
+  return out;
+}

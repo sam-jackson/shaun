@@ -182,6 +182,67 @@ enum DiffAction {
         #[arg(long)]
         json: bool,
     },
+
+    /// Comment on a run of lines on one side of a file in a session, as
+    /// the user, and print the comment's id
+    Comment {
+        /// The session's id
+        session: String,
+
+        /// The file's path (its new path; for a deleted file its old path)
+        #[arg(long)]
+        file: String,
+
+        /// Which side of the diff the lines are on
+        #[arg(long, value_enum)]
+        side: diff::Side,
+
+        /// The first line, a line number on that side
+        #[arg(long)]
+        start: u32,
+
+        /// The last line, inclusive
+        #[arg(long)]
+        end: u32,
+
+        /// The comment
+        #[arg(long)]
+        text: String,
+
+        /// Print the comment as JSON, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Reply to a comment: a comment on the same lines, in its thread
+    Reply {
+        /// The session's id
+        session: String,
+
+        /// The comment to reply to
+        comment: String,
+
+        /// The reply
+        #[arg(long)]
+        text: String,
+
+        /// Who is replying
+        #[arg(long, value_enum, default_value = "agent")]
+        author: diff::Author,
+
+        /// Print the reply as JSON, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Delete a comment, and its replies, from a session
+    Uncomment {
+        /// The session's id
+        session: String,
+
+        /// The comment's id
+        comment: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -355,6 +416,50 @@ fn run_diff(
             } else {
                 print!("{}", found.diff);
             }
+        }
+        DiffAction::Comment {
+            session,
+            file,
+            side,
+            start,
+            end,
+            text,
+            json,
+        } => {
+            let comment = diff::add_comment(
+                store,
+                &session,
+                diff::NewComment {
+                    author: diff::Author::User,
+                    file,
+                    side,
+                    start,
+                    end,
+                    text,
+                },
+            )?;
+            if json {
+                println!("{}", to_json(&comment)?);
+            } else {
+                println!("{}", comment.id);
+            }
+        }
+        DiffAction::Reply {
+            session,
+            comment,
+            text,
+            author,
+            json,
+        } => {
+            let reply = diff::reply_to_comment(store, &session, &comment, author, text)?;
+            if json {
+                println!("{}", to_json(&reply)?);
+            } else {
+                println!("{}", reply.id);
+            }
+        }
+        DiffAction::Uncomment { session, comment } => {
+            diff::remove_comment(store, &session, &comment)?;
         }
     }
     Ok(())

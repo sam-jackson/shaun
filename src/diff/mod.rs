@@ -8,6 +8,7 @@
 //! session, so what they anchor to never changes. The diff is stored as
 //! git's own text; [`parse`] reads it into files and hunks when it is shown.
 
+mod comment;
 mod parse;
 mod store;
 
@@ -17,6 +18,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub use comment::{
+    Author, Comment, NewComment, Side, add as add_comment, remove as remove_comment,
+    reply as reply_to_comment,
+};
 pub use parse::{FileDiff, parse};
 pub use store::FsDiffStore;
 
@@ -47,6 +52,11 @@ pub struct Session {
 
     /// The diff, as `git diff` printed it
     pub diff: String,
+
+    /// Line comments, in the order they were made. A session saved before
+    /// comments existed has none.
+    #[serde(default)]
+    pub comments: Vec<Comment>,
 }
 
 /// A session as the diff mod reads it: the diff parsed into files.
@@ -63,6 +73,7 @@ pub struct View {
     pub head: String,
     pub worktree: PathBuf,
     pub files: Vec<FileDiff>,
+    pub comments: Vec<Comment>,
 }
 
 /// Make a session of task `id`'s changes and store it.
@@ -118,6 +129,7 @@ pub fn create<R: TaskRepo>(
         head,
         worktree,
         diff,
+        comments: Vec::new(),
     };
     store.save(&session)?;
     Ok(session)
@@ -136,6 +148,7 @@ pub fn view<R: TaskRepo>(sheet: &JobSheet<R>, session: Session) -> io::Result<Vi
         head: session.head,
         worktree: session.worktree,
         files,
+        comments: session.comments,
     })
 }
 
@@ -395,6 +408,36 @@ mod tests {
     }
 
     #[test]
+    fn the_view_has_the_comments_in_order() {
+        let project = Project::new();
+        fs::write(project.worktree.join("keep.txt"), "one\nTWO\nthree\n").unwrap();
+        let session = project.create().unwrap();
+        let store = project.store();
+        let new = |text: &str| NewComment {
+            author: Author::User,
+            file: "keep.txt".into(),
+            side: Side::New,
+            start: 2,
+            end: 2,
+            text: text.into(),
+        };
+        let first = add_comment(&store, &session.id, new("first")).unwrap();
+        let second = add_comment(&store, &session.id, new("second")).unwrap();
+
+        let stored = store.find(&session.id).unwrap().unwrap();
+        let json = serde_json::to_value(view(&project.sheet(), stored).unwrap()).unwrap();
+
+        let ids: Vec<&str> = json["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, [first.id, second.id]);
+        assert_eq!(json["comments"][0]["author"], "user");
+    }
+
+    #[test]
     fn formats_times() {
         assert_eq!(format_time(0), "1970-01-01 00:00 UTC");
         assert_eq!(format_time(1_796_825_000_000), "2026-12-09 14:03 UTC");
@@ -411,6 +454,7 @@ mod tests {
             head: String::new(),
             worktree: PathBuf::new(),
             diff: String::new(),
+            comments: Vec::new(),
         };
         assert_eq!(
             list_line(&session).unwrap(),

@@ -1,7 +1,9 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle, TextareaState, Textarea } from "gpui-base";
 import { checking, exec, props, settings, theme } from "herdr";
-import { fileSections, statusLabel } from "./rows.js";
+import {
+  commentRow, commentsByRow, covers, fileSections, flatRows, inRange, selectionRange, statusLabel, threads,
+} from "./rows.js";
 
 // A diff session shown side by side, in a tab of its own. Opened by the
 // shaun mod's Diff button as `tab.new {mod: "shaun-diff", props}`, with props
@@ -16,8 +18,18 @@ import { fileSections, statusLabel } from "./rows.js";
 // section and goes to it), then a section for each file, collapsed until it
 // is opened. An open file shows its hunks: the parent (old) on the left, the
 // worktree (new) on the right, changed lines paired row by row (rows.js).
+//
+// Comments: pressing on a line's row and dragging up or down selects whole
+// lines on that side of that file (clamped to the file, padding cells
+// skipped). Releasing opens a comment box under the last row; Save runs
+// `shaun diff comment ... --json`. A comment hangs under the row of its end
+// line, on its side, with a Delete button (`shaun diff uncomment`).
 
 const NUMBER_WIDTH = 48;
+
+// herdr stops a view that takes too long to draw, so a big diff is drawn
+// ROW_STEP rows at a time, in file order, and a button draws the next lot.
+const ROW_STEP = 700;
 
 export default class ShaunDiff extends View {
   init(_props, cx) {
@@ -25,12 +37,27 @@ export default class ShaunDiff extends View {
     this.error = null;
     this.scroll = ScrollHandle.new();
     this.open = new Set(); // the indexes of the files shown open
+    this.pending = null; // { file, comment } to scroll to when next drawn
+    this.threadsOpen = false; // whether the comment conversations pane is shown
     this.listOpen = true; // whether the file list pane is shown
+    this.handle = cx.focus_handle();
+    this.rowLimit = ROW_STEP; // rows drawn in all, until "Show more"
+    this.comments = []; // the session's comments, in the order made
+    this.drag = null; // { file, side, anchor, current } while the pointer is down
+    this.selection = null; // the same, once released: the comment box is open
+    this.draft = null; // the comment box's TextareaState
+    this.draftError = null;
+    this.saving = false;
+    this.refreshing = false;
+    this.refreshError = null; // why the last refresh failed
+    this.deleting = new Set(); // ids of comments being deleted
+    this.deleteErrors = new Map(); // comment id -> why it wasn't deleted
     // `herdr-app check` runs init for real: don't run shaun there.
     if (checking()) return;
     cx.spawn(async (cx) => {
       const result = await loadSession(props());
       this.session = result.session ?? null;
+      this.comments = result.session?.comments ?? [];
       this.error = result.error ?? null;
       cx.notify();
     });
@@ -38,8 +65,10 @@ export default class ShaunDiff extends View {
 
   render(cx) {
     const t = theme();
-    const root = v_flex().id("shaun-diff").size_full().min_h(0).overflow_hidden()
-      .bg(t.background).text_color(t.foreground).text_size(13);
+    const root = v_flex().id("shaun-diff").track_focus(this.handle).size_full().min_h(0).overflow_hidden()
+      .bg(t.background).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => { if (e.key === "escape" && this.selection !== null) { this.clearSelection(cx); cx.stop_propagation(); } })
+      .on_window_mouse_up("left", (_e, cx) => this.endDrag(cx));
     if (this.error !== null) {
       return root.child(div().p(16).text_color(t.blocked).child(this.error));
     }
@@ -47,12 +76,21 @@ export default class ShaunDiff extends View {
       return root.child(div().p(16).text_color(t.dim).child("Loading…"));
     }
     const files = this.session.files;
+    const budget = { left: this.rowLimit };
+    const items = [];
+    const pos = { files: [], rows: new Map(), comments: new Map() };
+    files.forEach((file, i) => this.fileItems(t, file, i, budget, items, pos));
+    this.goToPending(pos);
     return root
       .child(this.header(t, files, cx))
+      // Each toggle is followed by its own pane.
+      .child(this.filesToggle(t, files))
       .when(this.listOpen && files.length > 0, (el) => el.child(this.fileList(t, files, cx)))
+      .child(this.threadsToggle(t))
+      .when(this.threadsOpen && this.comments.length > 0, (el) => el.child(this.threadList(t, files)))
       .child(
         v_flex().id("shaun-diff-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
-          .children(files.map((file, i) => this.fileSection(t, file, i))));
+          .children(items));
   }
 
   header(t, files, cx) {
@@ -67,18 +105,53 @@ export default class ShaunDiff extends View {
     return v_flex().flex_none().px(16).pt(14).pb(10).gap(8).border_b_1().border_color(t.border)
       .child(h_flex().gap(10).items_baseline()
         .child(div().text_size(15).text_color(t.dim).child(String(s.task)))
-        .child(div().flex_1().min_w(0).text_size(15).font_semibold().child(s.task_title ?? "(task not found)")))
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().child(s.task_title ?? "(task not found)"))
+        .when(this.refreshError !== null, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.refreshError)))
+        .child(button(t, "diff-refresh", this.refreshing ? "Refreshing…" : "Refresh comments", false, !this.refreshing,
+          (_e, cx) => this.refresh(cx))))
       .child(h_flex().gap(14).flex_wrap().text_size(11.5).text_color(t.dim)
         .children(facts.map((fact) => div().child(fact)))
         .child(div().text_color(t.ansi2).child(`+${added}`))
-        .child(div().text_color(t.ansi1).child(`−${removed}`)))
-      .child(files.length === 0
-        ? div().py(2).text_color(t.dim).child("No changes")
-        : h_flex().id("diff-files-toggle").h(24).gap(6).items_center().cursor_pointer()
-          .text_size(12).text_color(t.muted).hover((el) => el.text_color(t.foreground))
-          .on_click((_e, cx) => { this.listOpen = !this.listOpen; cx.notify(); })
-          .child(div().w(10).child(this.listOpen ? "▾" : "▸"))
-          .child(div().child(`${files.length} changed file${files.length === 1 ? "" : "s"}`)));
+        .child(div().text_color(t.ansi1).child(`−${removed}`)));
+  }
+
+  // The toggle that shows or hides the files pane, which follows it.
+  filesToggle(t, files) {
+    if (files.length === 0) return div().px(16).h(28).flex().items_center().text_size(12).text_color(t.dim).child("No changes");
+    return accordion(t, "diff-files-toggle", this.listOpen, `${files.length} changed file${files.length === 1 ? "" : "s"}`,
+      (cx) => { this.listOpen = !this.listOpen; cx.notify(); });
+  }
+
+  threadsToggle(t) {
+    const n = threads(this.comments).length;
+    return accordion(t, "diff-threads-toggle", this.threadsOpen && n > 0,
+      `${n} comment conversation${n === 1 ? "" : "s"}`,
+      (cx) => { this.threadsOpen = !this.threadsOpen; cx.notify(); }, n > 0);
+  }
+
+  // The pane of comment conversations under the header: where, who, and the
+  // start of the text. A click opens the file and goes to it.
+  threadList(t, files) {
+    const rows = threads(this.comments).map(({ first, replies }) => {
+      const i = files.findIndex((f) => f.path === first.file);
+      const lines = first.start === first.end ? `${first.start}` : `${first.start}–${first.end}`;
+      const text = first.text.replace(/\s+/g, " ");
+      const last = replies.length > 0 ? replies[replies.length - 1] : first;
+      return h_flex().id(`diff-thread-${first.id}`).h(24).px(6).gap(8).items_center().rounded(5)
+        .cursor_pointer().hover((el) => el.bg(t.hover))
+        .on_click((_e, cx) => {
+          if (i < 0) return;
+          this.scrollTo(i, first);
+          cx.notify();
+        })
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(`${first.file}:${lines}`))
+        .child(div().flex_none().text_size(11).font_semibold().child(first.author))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).child(text.length > 120 ? `${text.slice(0, 120)}…` : text))
+        .when(replies.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim)
+          .child(`${replies.length} repl${replies.length === 1 ? "y" : "ies"}, last by ${last.author}`)));
+    });
+    return v_flex().id("shaun-diff-threads").flex_none().max_h(220).px(10).py(4).gap(1)
+      .overflow_y_scrollbar().border_b_1().border_color(t.border).children(rows);
   }
 
   // The pane of changed files under the header, scrolling if there are many.
@@ -102,9 +175,8 @@ export default class ShaunDiff extends View {
     return h_flex().id(`diff-link-${i}`).h(24).px(6).gap(8).items_center().rounded(5)
       .cursor_pointer().hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => {
-        this.open.add(i);
+        this.scrollTo(i, null);
         cx.notify();
-        this.scroll.scroll_to_item(i);
       })
       .child(div().flex_1().min_w(0).truncate().text_size(12).child(file.path))
       .when(file.binary, (el) => el.child(div().text_size(11).text_color(t.dim).child("binary")))
@@ -112,47 +184,306 @@ export default class ShaunDiff extends View {
       .when(file.removed > 0, (el) => el.child(div().text_size(11).text_color(t.ansi1).child(`−${file.removed}`)));
   }
 
-  fileSection(t, file, i) {
+  // Ask to scroll to a file, or to a comment in it, when next drawn: the
+  // file is opened, and enough rows are drawn to reach the comment.
+  scrollTo(file, comment) {
+    this.open.add(file);
+    this.pending = { file, comment: comment?.id ?? null };
+    if (comment) {
+      const rows = this.session.files[file].flat;
+      let before = 0;
+      this.session.files.forEach((f, j) => { if (j < file && this.open.has(j)) before += f.flat.length; });
+      this.rowLimit = Math.max(this.rowLimit, before + commentRow(rows, comment) + 1);
+    }
+  }
+
+  // Scroll to what `scrollTo` asked for, now its place in the items is known.
+  goToPending(pos) {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    const at = p.comment !== null && pos.comments.has(p.comment) ? pos.comments.get(p.comment) : pos.files[p.file];
+    if (at !== undefined) this.scroll.scroll_to_item(at);
+  }
+
+  // A file's items for the scroll area, pushed onto `out`: its header and,
+  // when open, its rows. They are direct children of the scroll area, so any
+  // of them can be scrolled to (`pos` says where each went).
+  fileItems(t, file, i, budget, out, pos) {
     const open = this.open.has(i);
     const label = statusLabel(file);
-    const sections = file.sections;
-    const family = settings().font_family ?? "JetBrains Mono";
     const size = settings().font_size;
-    return v_flex().id(`diff-file-${i}`).flex_none()
-      .child(h_flex().id(`diff-head-${i}`).h(30).px(16).gap(8).items_center().bg(t.raised)
-        .border_t_1().border_b_1().border_color(t.border).cursor_pointer()
-        .on_click((_e, cx) => {
-          if (this.open.has(i)) this.open.delete(i); else this.open.add(i);
-          cx.notify();
-        })
-        .child(div().w(10).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
-        .child(div().min_w(0).truncate().font_semibold().text_size(12.5).child(file.path))
-        .when(label !== "", (el) => el.child(div().text_size(11).text_color(t.dim).child(label)))
+    pos.files[i] = out.length;
+    out.push(h_flex().id(`diff-head-${i}`).flex_none().h(30).px(16).gap(8).items_center().bg(t.raised)
+      .border_t_1().border_b_1().border_color(t.border).cursor_pointer()
+      .on_click((_e, cx) => {
+        if (this.open.has(i)) this.open.delete(i); else this.open.add(i);
+        cx.notify();
+      })
+      .child(div().w(10).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
+      .child(div().min_w(0).truncate().font_semibold().text_size(12.5).child(file.path))
+      .when(label !== "", (el) => el.child(div().text_size(11).text_color(t.dim).child(label)))
+      .child(div().flex_1())
+      .when(file.added > 0, (el) => el.child(div().text_size(11).text_color(t.ansi2).child(`+${file.added}`)))
+      .when(file.removed > 0, (el) => el.child(div().text_size(11).text_color(t.ansi1).child(`−${file.removed}`))));
+    if (!open) return;
+    if (file.binary) {
+      out.push(div().px(16).py(8).text_size(12).text_color(t.dim).child("Binary file"));
+    } else if (file.flat.length === 0) {
+      out.push(div().px(16).py(8).text_size(12).text_color(t.dim).child("No content changes"));
+    }
+    this.fileRows(t, file, i, size, budget, out, pos);
+  }
+
+  // The rows of a file: hunk headers, rows, and under each row the comments
+  // that hang there and, under the last selected row, the comment box.
+  fileRows(t, file, i, size, budget, out, pos) {
+    const family = settings().font_family ?? "JetBrains Mono";
+    const rows = file.flat;
+    const height = Math.ceil(size * 1.8);
+    const active = this.drag?.file === i ? this.drag : this.selection?.file === i ? this.selection : null;
+    const range = active === null ? null : selectionRange(rows, active.side, active.anchor, active.current);
+    const mine = this.comments.filter((c) => c.file === file.path);
+    const byRow = commentsByRow(rows, mine, file.path);
+    const commentedLines = new Set();
+    for (const c of mine) {
+      for (let n = c.start; n <= c.end; n++) commentedLines.add(`${c.side}:${n}`);
+    }
+    for (const row of rows) {
+      if (budget.left <= 0) {
+        const hidden = rows.length - row.index;
+        out.push(h_flex().id(`diff-more-${i}`).flex_none().h(height * 1.5).px(16).items_center().cursor_pointer()
+          .hover((el) => el.bg(t.hover)).text_color(t.dim)
+          .on_click((_e, cx) => { this.rowLimit += ROW_STEP; cx.notify(); })
+          .child(`Show more: ${hidden} more row${hidden === 1 ? "" : "s"} of this file not drawn yet`));
+        break;
+      }
+      budget.left--;
+      if (row.header !== null) {
+        out.push(div().flex_none().font_family(family).h(height).px(16).flex().items_center().text_size(size - 1)
+          .text_color(t.dim).bg(t.raised).truncate().child(row.header));
+      }
+      const mark = (line, side) => {
+        if (line === null) return 0;
+        if (range !== null && active.side === side && inRange(range, rows, side, row.index)) return 2;
+        return commentedLines.has(`${side}:${line.number}`) ? 1 : 0;
+      };
+      pos.rows.set(`${i}:${row.index}`, out.length);
+      let el = h_flex().id(`diff-row-${i}-${row.index}`).flex_none().font_family(family).text_size(size).h(height)
+        // One press handler per row, not per cell: the side is the half pressed.
+        .on_mouse_down("left", (e, cx) => {
+          const side = e.local_position.x < e.bounds.width / 2 ? "old" : "new";
+          if ((side === "old" ? row.left : row.right) !== null) this.beginDrag(i, side, row.index, cx);
+        });
+      if (this.drag !== null) el = el.on_mouse_move((_e, cx) => this.dragTo(i, row.index, cx));
+      out.push(el
+        .child(cell(t, row.left, "left", mark(row.left, "old")))
+        .child(cell(t, row.right, "right", mark(row.right, "new"))));
+      for (const comment of byRow.get(row.index) ?? []) {
+        pos.comments.set(comment.id, out.length);
+        out.push(this.commentBox(t, comment));
+      }
+      if (range !== null && this.selection?.file === i && this.draft !== null && row.index === range.last) {
+        out.push(this.draftBox(t, file, range));
+      }
+    }
+  }
+
+  // Read the session again for its comments (replies an agent made, say). The
+  // diff is a snapshot and stays as it is, and so does a selection or draft.
+  refresh(cx) {
+    if (this.refreshing) return;
+    this.refreshing = true;
+    this.refreshError = null;
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      const result = await shaun(props(), ["diff", "show", this.session.id, "--json"]);
+      this.refreshing = false;
+      try {
+        if (result.error !== undefined) throw new Error(result.error);
+        const comments = JSON.parse(result.stdout).comments;
+        if (!Array.isArray(comments)) throw new Error("no comments");
+        this.comments = comments;
+      } catch (e) {
+        this.refreshError = `Couldn't refresh: ${e.message}`;
+      }
+      cx2.notify();
+    });
+  }
+
+  beginDrag(file, side, index, cx) {
+    this.clearSelection(cx);
+    this.drag = { file, side, anchor: index, current: index };
+    cx.notify();
+  }
+
+  // The pointer moved over a row: extend the drag, in the file it began in.
+  dragTo(file, index, cx) {
+    if (this.drag === null || this.drag.file !== file || this.drag.current === index) return;
+    this.drag.current = index;
+    cx.notify();
+  }
+
+  endDrag(cx) {
+    const drag = this.drag;
+    if (drag === null) return;
+    this.drag = null;
+    const range = selectionRange(this.session.files[drag.file].flat, drag.side, drag.anchor, drag.current);
+    if (range === null) {
+      cx.notify();
+      return;
+    }
+    this.selection = drag;
+    this.draft = TextareaState.new({ placeholder: "Write a comment…", rows: 3 });
+    this.draft.on("change", (_e, cx2) => cx2.notify());
+    this.draft.on("submit", (e, cx2) => { if (e.secondary) this.save(cx2); });
+    this.draftError = null;
+    cx.notify();
+    this.draft.focus();
+  }
+
+  clearSelection(cx) {
+    this.drag = null;
+    this.selection = null;
+    this.draft = null;
+    this.draftError = null;
+    this.saving = false;
+    this.handle.focus();
+    cx.notify();
+  }
+
+  // Run `shaun diff comment` for the selection. On failure the error shows in
+  // the box and the text stays.
+  save(cx) {
+    const selection = this.selection;
+    if (selection === null || this.draft === null || this.saving) return;
+    const text = this.draft.value();
+    if (text.trim() === "") return;
+    const file = this.session.files[selection.file];
+    const range = selectionRange(file.flat, selection.side, selection.anchor, selection.current);
+    this.saving = true;
+    this.draftError = null;
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      const args = ["diff", "comment", this.session.id, `--file=${file.path}`, `--side=${selection.side}`,
+        `--start=${range.start}`, `--end=${range.end}`, `--text=${text}`, "--json"];
+      const result = await shaun(props(), args);
+      if (this.selection === selection) {
+        this.saving = false;
+        if (result.error !== undefined) {
+          this.draftError = result.error;
+        } else {
+          try {
+            this.comments.push(JSON.parse(result.stdout));
+            this.selection = null;
+            this.draft = null;
+          } catch (e) {
+            this.draftError = `Saved, but couldn't read the comment: ${e.message}`;
+          }
+        }
+      } else if (result.error === undefined) {
+        // Cancelled while saving: the comment was still made.
+        try { this.comments.push(JSON.parse(result.stdout)); } catch (_e) { /* shown on reload */ }
+      }
+      cx2.notify();
+    });
+  }
+
+  remove(comment, cx) {
+    if (this.deleting.has(comment.id)) return;
+    this.deleting.add(comment.id);
+    this.deleteErrors.delete(comment.id);
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      const result = await shaun(props(), ["diff", "uncomment", this.session.id, comment.id]);
+      this.deleting.delete(comment.id);
+      if (result.error === undefined) {
+        this.comments = this.comments.filter((c) => c.id !== comment.id && c.reply_to !== comment.id);
+      } else {
+        this.deleteErrors.set(comment.id, result.error);
+      }
+      cx2.notify();
+    });
+  }
+
+  // A box under a row, on the side it is about: the other half is empty.
+  sideBox(t, side, box) {
+    const half = (mine) => h_flex().flex_1().min_w(0).p(6).items_start().child(mine ? box : div());
+    return h_flex().flex_none().bg(t.background).border_b_1().border_color(t.border)
+      .child(half(side === "old"))
+      .child(half(side === "new").border_l_1().border_color(t.border));
+  }
+
+  commentBox(t, comment) {
+    const busy = this.deleting.has(comment.id);
+    const error = this.deleteErrors.get(comment.id);
+    const lines = comment.start === comment.end ? `line ${comment.start}` : `lines ${comment.start}–${comment.end}`;
+    const box = v_flex().id(`comment-${comment.id}`).flex_1().min_w(0).gap(4).p(8).rounded(8)
+      .border_1().border_color(t.border).bg(t.raised).text_size(12).text_color(t.foreground)
+      .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
+        .child(div().font_semibold().text_color(t.foreground).child(comment.reply_to ? `↳ ${comment.author}` : comment.author))
+        .child(div().child(madeAt(comment.made_at)))
+        .child(div().child(lines))
         .child(div().flex_1())
-        .when(file.added > 0, (el) => el.child(div().text_size(11).text_color(t.ansi2).child(`+${file.added}`)))
-        .when(file.removed > 0, (el) => el.child(div().text_size(11).text_color(t.ansi1).child(`−${file.removed}`))))
-      .when(open && file.binary, (el) => el.child(div().px(16).py(8).text_size(12).text_color(t.dim).child("Binary file")))
-      .when(open && !file.binary && sections.length === 0, (el) => el.child(
-        div().px(16).py(8).text_size(12).text_color(t.dim).child("No content changes")))
-      .when(open, (el) => el.child(v_flex().font_family(family).text_size(size)
-        .children(sections.flatMap((section, h) => [
-          div().h(Math.ceil(size * 1.8)).px(16).flex().items_center().text_size(size - 1)
-            .text_color(t.dim).bg(t.raised).truncate().child(section.header),
-          ...section.rows.map((row, r) => h_flex().id(`diff-row-${i}-${h}-${r}`).h(Math.ceil(size * 1.8))
-            .child(cell(t, row.left, "left")).child(cell(t, row.right, "right"))),
-        ]))));
+        .child(button(t, `comment-delete-${comment.id}`, busy ? "Deleting…" : "Delete", false, !busy,
+          (_e, cx) => this.remove(comment, cx))))
+      .children(comment.text.split("\n").map((line) => div().min_h(16).child(line === "" ? " " : line)))
+      .when(error !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(error)));
+    return this.sideBox(t, comment.side, box);
+  }
+
+  draftBox(t, file, range) {
+    const side = this.selection.side;
+    const lines = range.start === range.end ? `line ${range.start}` : `lines ${range.start}–${range.end}`;
+    const ready = this.draft.value().trim() !== "" && !this.saving;
+    const box = v_flex().id("comment-draft").flex_1().min_w(0).gap(6).p(8).rounded(8)
+      .border_1().border_color(t.solid).bg(t.raised).text_size(12).text_color(t.foreground)
+      .child(div().text_size(11).text_color(t.dim).child(`Comment on ${lines} of ${file.path} (${side}) · Ctrl+Enter saves, Esc cancels`))
+      .child(Textarea.new(this.draft).p(8).rounded(6).border_1().border_color(t.input)
+        .bg(t.background).text_size(12).text_color(t.foreground))
+      .when(this.draftError !== null, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.draftError)))
+      .child(h_flex().gap(8).justify_end()
+        .child(button(t, "comment-cancel", "Cancel", false, true, (_e, cx) => this.clearSelection(cx)))
+        .child(button(t, "comment-save", this.saving ? "Saving…" : "Save", true, ready, (_e, cx) => this.save(cx))));
+    return this.sideBox(t, side, box);
   }
 }
 
-// One side of a row: its line number and its text, tinted when changed. A
-// blank cell is padding, opposite a line that has no counterpart.
-function cell(t, line, side) {
-  const changed = line !== null && line.kind !== "context";
-  const colour = line?.kind === "added" ? t.ansi2 : t.ansi1;
-  return h_flex().flex_1().min_w(0).h_full().items_center()
-    .when(side === "right", (el) => el.border_l_1().border_color(t.border))
-    .when(line === null, (el) => el.bg(t.raised))
-    .when(changed, (el) => el.bg(tint(colour, 0.16)))
+// An accordion header: a row with an arrow that shows or hides the pane under it.
+function accordion(t, id, open, label, toggle, enabled = true) {
+  return h_flex().id(id).flex_none().h(28).px(16).gap(6).items_center().border_b_1().border_color(t.border)
+    .text_size(12).text_color(enabled ? t.muted : t.dim)
+    .when(enabled, (el) => el.cursor_pointer().hover((e) => e.text_color(t.foreground))
+      .on_click((_e, cx) => toggle(cx)))
+    .child(div().w(10).child(open ? "▾" : "▸"))
+    .child(div().child(label));
+}
+
+// A small button.
+function button(t, id, label, primary, enabled, action) {
+  return h_flex().id(id).h(24).px(10).items_center().rounded(6).flex_none()
+    .border_1().border_color(primary ? t.solid : t.input)
+    .bg(primary ? t.solid : t.background).text_color(primary ? t.solid_foreground : t.foreground)
+    .text_size(11.5).font_medium().disabled(!enabled)
+    .when(enabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action))
+    .when(!enabled, (el) => el.opacity(0.5))
+    .child(label);
+}
+
+// One side of a row: its line number and its text, tinted when changed,
+// selected or commented. A blank cell is padding, opposite a line that has
+// no counterpart.
+function cell(t, line, side, mark) {
+  // One background, chosen here: each builder call costs in a long file.
+  let bg = null;
+  if (line === null) bg = t.raised;
+  else if (line.kind !== "context") bg = tint(line.kind === "added" ? t.ansi2 : t.ansi1, 0.16);
+  if (mark === 1) bg = tint(t.ansi3, 0.2);
+  else if (mark === 2) bg = tint(t.ansi4, 0.35);
+  let el = h_flex().flex_1().min_w(0).h_full().items_center();
+  if (side === "right") el = el.border_l_1().border_color(t.border);
+  if (bg !== null) el = el.bg(bg);
+  return el
     .child(div().flex_none().w(NUMBER_WIDTH).pr(8).flex().justify_end().text_color(t.dim)
       .child(line?.number == null ? "" : String(line.number)))
     .child(div().flex_1().min_w(0).truncate().text_color(t.foreground)
@@ -192,7 +523,7 @@ function shown(text) {
   return out || " ";
 }
 
-// Lay the files out side by side, once, when the session is read, so a
+// Lay the files out side by side, once (as flat rows, for selecting), when the session is read, so a
 // redraw only draws rows.
 function prepare(session) {
   for (const file of session.files) {
@@ -204,6 +535,7 @@ function prepare(session) {
         }
       }
     }
+    file.flat = flatRows(file.sections);
   }
   return session;
 }
@@ -214,17 +546,14 @@ function madeAt(ms) {
 }
 
 /**
- * Runs `<command> <args...> diff show <session> --json` in the project.
- * Resolves with `{ session }` or `{ error }`: a message to show instead.
- * Never rejects.
+ * Runs `<command> <args...> <shaunArgs>` in the project. Resolves with
+ * `{ stdout }` or `{ error }`: a message to show. Never rejects.
  */
-async function loadSession({ session, project, command }) {
-  if (typeof session !== "string" || !project || !command) {
-    return { error: "This tab needs a session, a project and a command to run shaun." };
-  }
+async function shaun({ project, command }, shaunArgs) {
+  if (!project || !command) return { error: "This tab needs a project and a command to run shaun." };
   let result;
   try {
-    result = await exec(command.command, [...command.args, "diff", "show", session, "--json"], {
+    result = await exec(command.command, [...command.args, ...shaunArgs], {
       cwd: project.folder,
       on: project.machine,
       timeout: 30000,
@@ -233,11 +562,25 @@ async function loadSession({ session, project, command }) {
     return { error: `Couldn't run ${command.command}: ${e?.message ?? e}` };
   }
   if (result.code !== 0) {
-    return { error: result.stderr.trim() || `shaun diff show failed (exit code ${result.code})` };
+    return { error: result.stderr.trim() || `shaun ${shaunArgs[0]} failed (exit code ${result.code})` };
   }
+  return { stdout: result.stdout };
+}
+
+/**
+ * Runs `shaun diff show <session> --json`. Resolves with `{ session }` or
+ * `{ error }`: a message to show instead. Never rejects.
+ */
+async function loadSession(p) {
+  if (typeof p.session !== "string" || !p.project || !p.command) {
+    return { error: "This tab needs a session, a project and a command to run shaun." };
+  }
+  const result = await shaun(p, ["diff", "show", p.session, "--json"]);
+  if (result.error !== undefined) return result;
   try {
     const parsed = JSON.parse(result.stdout);
     if (!Array.isArray(parsed.files)) throw new Error("no files");
+    parsed.comments = Array.isArray(parsed.comments) ? parsed.comments : [];
     return { session: prepare(parsed) };
   } catch (e) {
     return { error: `Couldn't read the session: ${e.message}` };

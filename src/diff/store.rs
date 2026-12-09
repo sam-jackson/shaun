@@ -132,6 +132,7 @@ mod tests {
             head: "b".repeat(40),
             worktree: PathBuf::from("/w"),
             diff: String::new(),
+            comments: Vec::new(),
         }
     }
 
