@@ -20,3 +20,12 @@
 # OS files
 .DS_Store
 Thumbs.db
+
+# Task worktrees made by shaun start
+/.worktree/
+
+# herdr-app test home made by scripts/herdr-dev
+/.herdr-home/
+
+# Written by herdr-app into each mod folder on every start
+/herdr/mods/*/gpui-kit.d.ts
