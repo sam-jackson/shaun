@@ -2,6 +2,8 @@
 
 shaun is a foreman for AI agents. It briefs an agent before work starts and keeps track of the low-level tasks, so you can stay focused on the bigger picture.
 
+It keeps a job sheet of tasks for each of your projects, one per git repository, and is built to work with [herdr](#working-with-herdr).
+
 shaun works with any AI agent. It is not tied to a particular model or tool.
 
 ## The foreman analogy
@@ -59,3 +61,7 @@ Claude makes the changes it agrees with, commits them, and replies to each comme
 
 - Which states can a task be in?
 - How far should the herdr integration go? For example, should shaun start agents in herdr panes, or read herdr's agent states to update tasks?
+
+## License
+
+shaun is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
