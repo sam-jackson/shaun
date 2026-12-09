@@ -157,3 +157,32 @@ export function threads(comments) {
   }
   return out;
 }
+
+/**
+ * The comments conversation by conversation (as `threads` groups them): each
+ * first comment followed by its replies, so a conversation's comments stay
+ * together under a row even when another ends on the same line. Also the ids
+ * of each conversation's last comment, where its Reply button goes.
+ */
+export function byConversation(comments) {
+  const ordered = [];
+  const lasts = new Set();
+  for (const { first, replies } of threads(comments)) {
+    ordered.push(first, ...replies);
+    lasts.add((replies[replies.length - 1] ?? first).id);
+  }
+  return { ordered, lasts };
+}
+
+/**
+ * The conversations the agent hasn't answered: those whose last comment, in
+ * the order made, is by the user (a new comment, or a follow-up after an
+ * agent reply). The same grouping as `threads`, and as `unanswered` in
+ * src/diff/review.rs.
+ */
+export function unansweredThreads(comments) {
+  return threads(comments).filter(({ first, replies }) => {
+    const all = [first, ...replies].sort((a, b) => a.made_at - b.made_at);
+    return all[all.length - 1].author === "user";
+  });
+}

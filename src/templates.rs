@@ -22,6 +22,9 @@ pub const WORK: &str = "work.md";
 /// The message an agent gets when the user runs `shaun land`.
 pub const LAND: &str = "land.md";
 
+/// The message an agent gets when the user runs `shaun diff review`.
+pub const REVIEW: &str = "review.md";
+
 /// When set and not empty, the built-in templates are used in place of
 /// the ones in the data folder.
 const BUILTIN_ENV: &str = "USE_BUILTIN_TEMPLATES";
@@ -38,6 +41,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     (BRIEF, include_str!("../templates/brief.md")),
     (WORK, include_str!("../templates/work.md")),
     (LAND, include_str!("../templates/land.md")),
+    (REVIEW, include_str!("../templates/review.md")),
 ];
 
 /// The folder in shaun's data folder that holds the templates.

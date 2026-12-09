@@ -183,9 +183,42 @@ enum DiffAction {
         json: bool,
     },
 
+    /// A session's line comments: list, add, reply to or delete them
+    Comment {
+        #[command(subcommand)]
+        action: CommentAction,
+    },
+
+    /// Have Claude reply, read-only and unattended, to the comment
+    /// conversations on a session that the user has the last word in
+    Review {
+        /// The session's id
+        session: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum CommentAction {
+    /// List a session's comment conversations: each with its file, side and
+    /// lines, the comment id to reply to, the lines with a few around them,
+    /// and its comments oldest first
+    List {
+        /// The session's id
+        session: String,
+
+        /// Only the conversations the user has the last word in, which wait
+        /// for a reply
+        #[arg(long)]
+        unanswered: bool,
+
+        /// Print the comments as a JSON array, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Comment on a run of lines on one side of a file in a session, as
     /// the user, and print the comment's id
-    Comment {
+    Add {
         /// The session's id
         session: String,
 
@@ -214,7 +247,7 @@ enum DiffAction {
         json: bool,
     },
 
-    /// Reply to a comment: a comment on the same lines, in its thread
+    /// Reply to a comment: a comment on the same lines, in its conversation
     Reply {
         /// The session's id
         session: String,
@@ -236,7 +269,7 @@ enum DiffAction {
     },
 
     /// Delete a comment, and its replies, from a session
-    Uncomment {
+    Delete {
         /// The session's id
         session: String,
 
@@ -417,7 +450,42 @@ fn run_diff(
                 print!("{}", found.diff);
             }
         }
-        DiffAction::Comment {
+        DiffAction::Comment { action } => run_comment(store, action)?,
+        DiffAction::Review { session } => {
+            diff::review(sheet, store, &session, herdr::terminal_from_env())?;
+        }
+    }
+    Ok(())
+}
+
+fn run_comment(store: &diff::FsDiffStore, action: CommentAction) -> io::Result<()> {
+    match action {
+        CommentAction::List {
+            session,
+            unanswered,
+            json,
+        } => {
+            let found = store.find(&session)?.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("no diff session {session}"),
+                )
+            })?;
+            let threads: Vec<_> = diff::threads(&found.comments)
+                .into_iter()
+                .filter(|thread| !unanswered || diff::is_unanswered(thread))
+                .collect();
+            if json {
+                let comments: Vec<_> = threads.iter().flatten().collect();
+                println!("{}", to_json(&comments)?);
+            } else {
+                print!(
+                    "{}",
+                    diff::render_threads(&diff::parse(&found.diff)?, &threads)
+                );
+            }
+        }
+        CommentAction::Add {
             session,
             file,
             side,
@@ -444,7 +512,7 @@ fn run_diff(
                 println!("{}", comment.id);
             }
         }
-        DiffAction::Reply {
+        CommentAction::Reply {
             session,
             comment,
             text,
@@ -458,7 +526,7 @@ fn run_diff(
                 println!("{}", reply.id);
             }
         }
-        DiffAction::Uncomment { session, comment } => {
+        CommentAction::Delete { session, comment } => {
             diff::remove_comment(store, &session, &comment)?;
         }
     }

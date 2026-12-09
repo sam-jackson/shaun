@@ -10,6 +10,7 @@
 
 mod comment;
 mod parse;
+mod review;
 mod store;
 
 use std::io::{self, ErrorKind};
@@ -19,10 +20,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 pub use comment::{
-    Author, Comment, NewComment, Side, add as add_comment, remove as remove_comment,
-    reply as reply_to_comment,
+    Author, Comment, NewComment, Side, add as add_comment, is_unanswered, remove as remove_comment,
+    render_threads, reply as reply_to_comment, threads,
 };
 pub use parse::{FileDiff, parse};
+pub use review::review;
 pub use store::FsDiffStore;
 
 use crate::git::{git, git_raw};

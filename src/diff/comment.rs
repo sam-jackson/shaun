@@ -1,11 +1,13 @@
 //! Line comments on a session: whole lines on one side of one file's diff,
 //! kept in the session's own JSON. The diff itself is never changed.
 
+use std::collections::HashSet;
+use std::fmt::Write;
 use std::io::{self, ErrorKind};
 
 use serde::{Deserialize, Serialize};
 
-use super::parse::{FileDiff, parse};
+use super::parse::{FileDiff, LineKind, parse};
 use super::store::{FsDiffStore, random_id};
 use super::{Session, now_ms};
 
@@ -197,6 +199,97 @@ pub fn remove(store: &FsDiffStore, session: &str, comment: &str) -> io::Result<(
     store.save(&found)
 }
 
+/// The conversations among `comments`, in the order they began, each oldest
+/// first: a comment with no `reply_to` and its replies. A reply whose parent
+/// is gone starts a conversation of its own, as the diff viewer draws it.
+pub fn threads(comments: &[Comment]) -> Vec<Vec<&Comment>> {
+    let ids: HashSet<&str> = comments.iter().map(|c| c.id.as_str()).collect();
+    let mut threads: Vec<Vec<&Comment>> = Vec::new();
+    for comment in comments {
+        let parent = comment.reply_to.as_deref().filter(|id| ids.contains(id));
+        match parent {
+            Some(parent) => {
+                if let Some(thread) = threads.iter_mut().find(|t| t[0].id == parent) {
+                    thread.push(comment);
+                }
+            }
+            None => threads.push(vec![comment]),
+        }
+    }
+    for thread in &mut threads {
+        thread.sort_by_key(|c| c.made_at);
+    }
+    threads
+}
+
+/// Whether the user has the last word in `thread`, so it waits for a reply.
+pub fn is_unanswered(thread: &[&Comment]) -> bool {
+    thread
+        .last()
+        .is_some_and(|last| last.author == Author::User)
+}
+
+/// How many lines around the commented ones `render_threads` shows.
+const CONTEXT: u32 = 2;
+
+/// `threads` as text: for each, its file, side and lines, the comment id to
+/// reply to, the commented lines of `files` with a few around them, then
+/// each comment as `author: text`.
+pub fn render_threads(files: &[FileDiff], threads: &[Vec<&Comment>]) -> String {
+    let mut out = String::new();
+    for (i, thread) in threads.iter().enumerate() {
+        let first = thread[0];
+        if i > 0 {
+            out.push('\n');
+        }
+        let side = match first.side {
+            Side::Old => "old",
+            Side::New => "new",
+        };
+        let lines = if first.start == first.end {
+            format!("line {}", first.start)
+        } else {
+            format!("lines {}-{}", first.start, first.end)
+        };
+        let _ = writeln!(
+            out,
+            "## {}, {side} {lines} (reply to {})",
+            first.file, first.id
+        );
+        let from = first.start.saturating_sub(CONTEXT);
+        let to = first.end + CONTEXT;
+        let file_lines = files
+            .iter()
+            .filter(|f| f.path == first.file)
+            .flat_map(|f| &f.hunks)
+            .flat_map(|h| &h.lines);
+        for line in file_lines {
+            let number = match first.side {
+                Side::Old => line.old,
+                Side::New => line.new,
+            };
+            let Some(n) = number.filter(|n| (from..=to).contains(n)) else {
+                continue;
+            };
+            let mark = match line.kind {
+                LineKind::Added => '+',
+                LineKind::Removed => '-',
+                LineKind::Context => ' ',
+            };
+            let _ = writeln!(out, "{n:>5} {mark} {}", line.text);
+        }
+        for comment in thread {
+            let author = match comment.author {
+                Author::User => "user",
+                Author::Agent => "agent",
+            };
+            let text = comment.text.trim_end().replace('\n', "\n  ");
+            let _ = writeln!(out, "{author}: {text}");
+        }
+    }
+    out
+}
+
 fn find(store: &FsDiffStore, session: &str) -> io::Result<Session> {
     store
         .find(session)?
@@ -326,5 +419,31 @@ mod tests {
         blank.text = "  \n".into();
         assert!(refused(blank).contains("some text"));
         assert!(store.find("abc12345").unwrap().unwrap().comments.is_empty());
+    }
+
+    #[test]
+    fn renders_a_conversation_with_its_lines() {
+        let (_data, store) = store_with_session();
+        let first = add(&store, "abc12345", new("keep.txt", Side::New, 2, 2)).unwrap();
+        reply(
+            &store,
+            "abc12345",
+            &first.id,
+            Author::Agent,
+            "because\nit is".into(),
+        )
+        .unwrap();
+        let session = store.find("abc12345").unwrap().unwrap();
+        let threads = threads(&session.comments);
+        assert_eq!(threads.len(), 1);
+        assert!(!is_unanswered(&threads[0]));
+        let text = render_threads(&parse(&session.diff).unwrap(), &threads);
+        assert_eq!(
+            text,
+            format!(
+                "## keep.txt, new line 2 (reply to {})\n    1   one\n    2 + TWO\n    3   three\nuser: why?\nagent: because\n  it is\n",
+                first.id
+            )
+        );
     }
 }

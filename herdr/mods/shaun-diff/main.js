@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextareaState, Textarea } from "gpui-base";
 import { checking, exec, props, settings, theme } from "herdr";
 import {
-  commentRow, commentsByRow, covers, fileSections, flatRows, inRange, selectionRange, statusLabel, threads,
+  byConversation, commentRow, commentsByRow, covers, fileSections, flatRows, inRange, selectionRange, statusLabel, threads, unansweredThreads,
 } from "./rows.js";
 
 // A diff session shown side by side, in a tab of its own. Opened by the
@@ -22,8 +22,10 @@ import {
 // Comments: pressing on a line's row and dragging up or down selects whole
 // lines on that side of that file (clamped to the file, padding cells
 // skipped). Releasing opens a comment box under the last row; Save runs
-// `shaun diff comment ... --json`. A comment hangs under the row of its end
-// line, on its side, with a Delete button (`shaun diff uncomment`).
+// `shaun diff comment add ... --json`. A comment hangs under the row of its end
+// line, on its side, with a Delete button (`shaun diff comment delete`). A
+// conversation's last comment has a Reply button, which opens a reply box
+// under it; Save runs `shaun diff comment reply ... --author=user --json`.
 
 const NUMBER_WIDTH = 48;
 
@@ -49,9 +51,14 @@ export default class ShaunDiff extends View {
     this.draftError = null;
     this.saving = false;
     this.refreshing = false;
+    this.replying = false; // Claude is running `diff review`
     this.refreshError = null; // why the last refresh failed
     this.deleting = new Set(); // ids of comments being deleted
     this.deleteErrors = new Map(); // comment id -> why it wasn't deleted
+    this.replyTo = null; // the comment whose Reply box is open (a conversation's last)
+    this.replyDraft = null; // the Reply box's TextareaState
+    this.replyError = null;
+    this.replySaving = false;
     // `herdr-app check` runs init for real: don't run shaun there.
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -67,7 +74,13 @@ export default class ShaunDiff extends View {
     const t = theme();
     const root = v_flex().id("shaun-diff").track_focus(this.handle).size_full().min_h(0).overflow_hidden()
       .bg(t.background).text_color(t.foreground).text_size(13)
-      .on_key_down((e, cx) => { if (e.key === "escape" && this.selection !== null) { this.clearSelection(cx); cx.stop_propagation(); } })
+      .on_key_down((e, cx) => { 
+        if (e.key !== "escape") return;
+        if (this.replyTo !== null) this.closeReply(cx);
+        else if (this.selection !== null) this.clearSelection(cx);
+        else return;
+        cx.stop_propagation();
+      })
       .on_window_mouse_up("left", (_e, cx) => this.endDrag(cx));
     if (this.error !== null) {
       return root.child(div().p(16).text_color(t.blocked).child(this.error));
@@ -107,6 +120,9 @@ export default class ShaunDiff extends View {
         .child(div().text_size(15).text_color(t.dim).child(String(s.task)))
         .child(div().flex_1().min_w(0).text_size(15).font_semibold().child(s.task_title ?? "(task not found)"))
         .when(this.refreshError !== null, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.refreshError)))
+        .child(button(t, "diff-reply", this.replying ? "Claude is replying…" : "Ask Claude to reply", false,
+          !this.replying && unansweredThreads(this.comments).length > 0,
+          (_e, cx) => this.askClaude(cx)))
         .child(button(t, "diff-refresh", this.refreshing ? "Refreshing…" : "Refresh comments", false, !this.refreshing,
           (_e, cx) => this.refresh(cx))))
       .child(h_flex().gap(14).flex_wrap().text_size(11.5).text_color(t.dim)
@@ -243,7 +259,7 @@ export default class ShaunDiff extends View {
     const height = Math.ceil(size * 1.8);
     const active = this.drag?.file === i ? this.drag : this.selection?.file === i ? this.selection : null;
     const range = active === null ? null : selectionRange(rows, active.side, active.anchor, active.current);
-    const mine = this.comments.filter((c) => c.file === file.path);
+    const { ordered: mine, lasts } = byConversation(this.comments.filter((c) => c.file === file.path));
     const byRow = commentsByRow(rows, mine, file.path);
     const commentedLines = new Set();
     for (const c of mine) {
@@ -281,12 +297,30 @@ export default class ShaunDiff extends View {
         .child(cell(t, row.right, "right", mark(row.right, "new"))));
       for (const comment of byRow.get(row.index) ?? []) {
         pos.comments.set(comment.id, out.length);
-        out.push(this.commentBox(t, comment));
+        out.push(this.commentBox(t, comment, lasts.has(comment.id)));
+        if (comment.id === this.replyTo && this.replyDraft !== null) out.push(this.replyBox(t, comment));
       }
       if (range !== null && this.selection?.file === i && this.draft !== null && row.index === range.last) {
         out.push(this.draftBox(t, file, range));
       }
     }
+  }
+
+  // Run `shaun diff review` here and wait for it: Claude replies to the
+  // unanswered conversations, then the comments are read again. Not in a
+  // tab, so Claude's output isn't shown; a failure is shown in the header.
+  askClaude(cx) {
+    if (this.replying) return;
+    this.replying = true;
+    this.refreshError = null;
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      const result = await shaun(props(), ["diff", "review", this.session.id], REVIEW_TIMEOUT);
+      if (result.error !== undefined) this.refreshError = `Claude couldn't reply: ${result.error}`;
+      await this.reload();
+      this.replying = false;
+      cx2.notify();
+    });
   }
 
   // Read the session again for its comments (replies an agent made, say). The
@@ -297,18 +331,23 @@ export default class ShaunDiff extends View {
     this.refreshError = null;
     cx.notify();
     cx.spawn(async (cx2) => {
-      const result = await shaun(props(), ["diff", "show", this.session.id, "--json"]);
+      await this.reload();
       this.refreshing = false;
-      try {
-        if (result.error !== undefined) throw new Error(result.error);
-        const comments = JSON.parse(result.stdout).comments;
-        if (!Array.isArray(comments)) throw new Error("no comments");
-        this.comments = comments;
-      } catch (e) {
-        this.refreshError = `Couldn't refresh: ${e.message}`;
-      }
       cx2.notify();
     });
+  }
+
+  // Replace the comments with the session's now; a failure goes in refreshError.
+  async reload() {
+    const result = await shaun(props(), ["diff", "show", this.session.id, "--json"]);
+    try {
+      if (result.error !== undefined) throw new Error(result.error);
+      const comments = JSON.parse(result.stdout).comments;
+      if (!Array.isArray(comments)) throw new Error("no comments");
+      this.comments = comments;
+    } catch (e) {
+      this.refreshError ??= `Couldn't refresh: ${e.message}`;
+    }
   }
 
   beginDrag(file, side, index, cx) {
@@ -352,7 +391,7 @@ export default class ShaunDiff extends View {
     cx.notify();
   }
 
-  // Run `shaun diff comment` for the selection. On failure the error shows in
+  // Run `shaun diff comment add` for the selection. On failure the error shows in
   // the box and the text stays.
   save(cx) {
     const selection = this.selection;
@@ -365,7 +404,7 @@ export default class ShaunDiff extends View {
     this.draftError = null;
     cx.notify();
     cx.spawn(async (cx2) => {
-      const args = ["diff", "comment", this.session.id, `--file=${file.path}`, `--side=${selection.side}`,
+      const args = ["diff", "comment", "add", this.session.id, `--file=${file.path}`, `--side=${selection.side}`,
         `--start=${range.start}`, `--end=${range.end}`, `--text=${text}`, "--json"];
       const result = await shaun(props(), args);
       if (this.selection === selection) {
@@ -395,12 +434,64 @@ export default class ShaunDiff extends View {
     this.deleteErrors.delete(comment.id);
     cx.notify();
     cx.spawn(async (cx2) => {
-      const result = await shaun(props(), ["diff", "uncomment", this.session.id, comment.id]);
+      const result = await shaun(props(), ["diff", "comment", "delete", this.session.id, comment.id]);
       this.deleting.delete(comment.id);
       if (result.error === undefined) {
         this.comments = this.comments.filter((c) => c.id !== comment.id && c.reply_to !== comment.id);
+        // The Reply box goes with the comment it hangs under.
+        if (this.replyTo !== null && !this.comments.some((c) => c.id === this.replyTo)) this.closeReply(cx2);
       } else {
         this.deleteErrors.set(comment.id, result.error);
+      }
+      cx2.notify();
+    });
+  }
+
+  // Open the Reply box under `comment`, the last of its conversation,
+  // closing any other.
+  openReply(comment, cx) {
+    this.replyTo = comment.id;
+    this.replyDraft = TextareaState.new({ placeholder: "Write a reply…", rows: 3 });
+    this.replyDraft.on("change", (_e, cx2) => cx2.notify());
+    this.replyDraft.on("submit", (e, cx2) => { if (e.secondary) this.saveReply(cx2); });
+    this.replyError = null;
+    this.replySaving = false;
+    cx.notify();
+    this.replyDraft.focus();
+  }
+
+  closeReply(cx) {
+    this.replyTo = null;
+    this.replyDraft = null;
+    this.replyError = null;
+    this.replySaving = false;
+    this.handle.focus();
+    cx.notify();
+  }
+
+  // Run `shaun diff comment reply` as the user. On failure the error shows
+  // in the box and the text stays.
+  saveReply(cx) {
+    const replyTo = this.replyTo;
+    if (replyTo === null || this.replyDraft === null || this.replySaving) return;
+    const text = this.replyDraft.value();
+    if (text.trim() === "") return;
+    this.replySaving = true;
+    this.replyError = null;
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      const result = await shaun(props(),
+        ["diff", "comment", "reply", this.session.id, replyTo, "--author=user", `--text=${text}`, "--json"]);
+      let reply = null;
+      if (result.error === undefined) {
+        try { reply = JSON.parse(result.stdout); } catch (_e) { /* shown below, or on reload */ }
+        if (reply !== null) this.comments.push(reply);
+      }
+      if (this.replyTo === replyTo) {
+        this.replySaving = false;
+        if (result.error !== undefined) this.replyError = result.error;
+        else if (reply === null) this.replyError = "Replied, but couldn't read the reply: refresh the comments.";
+        else this.closeReply(cx2);
       }
       cx2.notify();
     });
@@ -414,7 +505,7 @@ export default class ShaunDiff extends View {
       .child(half(side === "new").border_l_1().border_color(t.border));
   }
 
-  commentBox(t, comment) {
+  commentBox(t, comment, last) {
     const busy = this.deleting.has(comment.id);
     const error = this.deleteErrors.get(comment.id);
     const lines = comment.start === comment.end ? `line ${comment.start}` : `lines ${comment.start}–${comment.end}`;
@@ -425,10 +516,26 @@ export default class ShaunDiff extends View {
         .child(div().child(madeAt(comment.made_at)))
         .child(div().child(lines))
         .child(div().flex_1())
+        .when(last && this.replyTo !== comment.id, (el) => el.child(button(t, `comment-reply-${comment.id}`, "Reply", false, true,
+          (_e, cx) => this.openReply(comment, cx))))
         .child(button(t, `comment-delete-${comment.id}`, busy ? "Deleting…" : "Delete", false, !busy,
           (_e, cx) => this.remove(comment, cx))))
       .children(comment.text.split("\n").map((line) => div().min_h(16).child(line === "" ? " " : line)))
       .when(error !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(error)));
+    return this.sideBox(t, comment.side, box);
+  }
+
+  replyBox(t, comment) {
+    const ready = this.replyDraft.value().trim() !== "" && !this.replySaving;
+    const box = v_flex().id("reply-draft").flex_1().min_w(0).gap(6).p(8).rounded(8)
+      .border_1().border_color(t.solid).bg(t.raised).text_size(12).text_color(t.foreground)
+      .child(div().text_size(11).text_color(t.dim).child("Reply · Ctrl+Enter saves, Esc cancels"))
+      .child(Textarea.new(this.replyDraft).p(8).rounded(6).border_1().border_color(t.input)
+        .bg(t.background).text_size(12).text_color(t.foreground))
+      .when(this.replyError !== null, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.replyError)))
+      .child(h_flex().gap(8).justify_end()
+        .child(button(t, "reply-cancel", "Cancel", false, true, (_e, cx) => this.closeReply(cx)))
+        .child(button(t, "reply-save", this.replySaving ? "Saving…" : "Reply", true, ready, (_e, cx) => this.saveReply(cx))));
     return this.sideBox(t, comment.side, box);
   }
 
@@ -545,18 +652,21 @@ function madeAt(ms) {
   return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+// How long to wait for Claude to reply, in ms.
+const REVIEW_TIMEOUT = 600000;
+
 /**
  * Runs `<command> <args...> <shaunArgs>` in the project. Resolves with
  * `{ stdout }` or `{ error }`: a message to show. Never rejects.
  */
-async function shaun({ project, command }, shaunArgs) {
+async function shaun({ project, command }, shaunArgs, timeout = 30000) {
   if (!project || !command) return { error: "This tab needs a project and a command to run shaun." };
   let result;
   try {
     result = await exec(command.command, [...command.args, ...shaunArgs], {
       cwd: project.folder,
       on: project.machine,
-      timeout: 30000,
+      timeout,
     });
   } catch (e) {
     return { error: `Couldn't run ${command.command}: ${e?.message ?? e}` };

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  commentRow, commentsByRow, covers, fileSections, flatRows, hunkRows, inRange, selectionRange, statusLabel, threads,
+  byConversation, commentRow, commentsByRow, covers, fileSections, flatRows, hunkRows, inRange, selectionRange, statusLabel, threads, unansweredThreads,
 } from "../herdr/mods/shaun-diff/rows.js";
 
 const ctx = (old, next, text) => ({ kind: "context", old, new: next, text });
@@ -133,4 +133,25 @@ test("comments group into conversations, replies after their first comment", () 
   const result = threads([a, b, r1, orphan, r2]);
   assert.deepEqual(result.map((t) => [t.first.id, t.replies.map((r) => r.id)]),
     [["a", ["r1", "r2"]], ["b", []], ["o", []]]);
+});
+
+test("unansweredThreads: those whose last comment is the user's", () => {
+  const c = (id, author, made_at, reply_to) => ({ id, author, made_at, reply_to });
+  const comments = [
+    c("a", "user", 1), // new
+    c("b", "user", 1), c("b2", "agent", 2, "b"), // answered
+    c("d", "user", 1), c("d2", "agent", 2, "d"), c("d3", "user", 3, "d"), // follow-up
+    c("g", "agent", 5, "deleted"), // parent deleted, agent's own
+    c("h", "user", 5, "deleted"), // parent deleted, user's
+  ];
+  assert.deepEqual(unansweredThreads(comments).map((t) => t.first.id), ["a", "d", "h"]);
+  assert.deepEqual(unansweredThreads([]), []);
+});
+
+test("byConversation keeps each conversation together, and knows its last comment", () => {
+  const c = (id, reply_to) => ({ id, reply_to });
+  const { ordered, lasts } = byConversation([c("a"), c("b"), c("a1", "a"), c("b1", "b"), c("a2", "a")]);
+  assert.deepEqual(ordered.map((x) => x.id), ["a", "a1", "a2", "b", "b1"]);
+  assert.deepEqual([...lasts], ["a2", "b1"]);
+  assert.deepEqual([...byConversation([c("x")]).lasts], ["x"]);
 });

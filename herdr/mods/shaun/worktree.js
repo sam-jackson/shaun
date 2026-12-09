@@ -5,13 +5,14 @@ import { run, spaces } from "herdr";
 // Open a tab running `argv`, named `name` (by default after the task), in
 // the space whose folder is `worktree`, or in a new space for it, named
 // after the worktree's folder, if there is none. The tab stays open after
-// its program exits, as herdr's agent tabs do, and takes focus, the default.
-export function openInWorktree(task, worktree, argv, name = tabName(task)) {
+// its program exits, as herdr's agent tabs do, and takes focus unless
+// `focus` is false, which opens it in the background.
+export function openInWorktree(task, worktree, argv, name = tabName(task), focus = true) {
   const space = worktreeSpace(spaces(), worktree);
   if (space) {
-    run("tab.new", { space: space.id, name, folder: worktree, argv });
+    run("tab.new", { space: space.id, name, folder: worktree, argv, focus });
   } else {
-    run("space.new", { name: baseName(worktree), folder: worktree, tab: name, argv });
+    run("space.new", { name: baseName(worktree), folder: worktree, tab: name, argv, focus });
   }
 }
 
