@@ -70,6 +70,21 @@ When you are working on a task (say task 12):
 - Found more work: `shaun add "<title>" --body "<specification>"`.
 - Finished and committed: `shaun update 12 --status review`, then stop.
 
+## Applying diff comments
+
+The client may ask you to apply the comments on the diff, without naming a
+session. A session's id is the worktree's HEAD commit, so the session is the
+one for your HEAD: `git rev-parse HEAD` gives its id (say `a1b2c3d`, of task
+12), and `shaun diff list 12` shows it, newest first. If the client names a
+session, use that one. Then:
+
+- Read the conversations: `shaun diff comment list a1b2c3d` (or `--json`, or `shaun diff show a1b2c3d --json`). If there is no session for your HEAD, tell the client rather than making one. The line numbers are the snapshot's: `new` lines are in the session's commit, `old` lines in its merge base. The worktree may have moved on since, so find the code by its content.
+- Apply the comments you judge relevant. You decide: a comment that is a question, or that you disagree with, needs no code change. Make the edits in the task's worktree and commit them.
+- Reply to each conversation you acted on, or chose not to act on: `shaun diff comment reply a1b2c3d <comment-id> --text "<what you changed, or why not>"`.
+- Record progress: `shaun update 12 --note "<what you did>"`.
+
+`shaun diff review` only replies. It is read-only and never edits anything.
+
 ## Environment variables
 
 - `SHAUN_DATA_DIR`: where the job sheets and templates are kept (default `$XDG_DATA_HOME/shaun`, else `~/.local/share/shaun`).

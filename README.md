@@ -37,6 +37,19 @@ Each replaces what an earlier install put there.
 
 Together they give you one place to see who is working and one place to see what still needs doing.
 
+### Reviewing a diff
+
+shaun's diff viewer is a herdr mod. When a task is in review, you can comment on its changes in a diff and have the task's agent act on them.
+
+1. Commit the task's work, then press Diff in the task dialog (or run `shaun diff new <id>`).
+2. Drag over lines in the diff to comment on them.
+3. To discuss a comment first, press "Ask Claude to reply" (`shaun diff review`). Claude answers in the comments but changes no code.
+4. To apply the comments, pick claude from the task dialog's Tools (or run `shaun tool <id> claude`) and ask, for example:
+
+   > Apply the comments on the diff.
+
+Claude makes the changes it agrees with, commits them, and replies to each comment.
+
 ## Planned
 
 - **Task templates:** reusable specifications that set what each brief contains.
