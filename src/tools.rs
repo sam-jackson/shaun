@@ -226,7 +226,7 @@ pub fn command(task: &Task, root: &Path, tool: &Tool) -> io::Result<(PathBuf, Ve
 }
 
 /// The task's worktree, or an error if it has none or it has gone.
-fn task_worktree(task: &Task) -> io::Result<PathBuf> {
+pub fn task_worktree(task: &Task) -> io::Result<PathBuf> {
     let Some(recorded) = &task.worktree else {
         return Err(io::Error::new(
             ErrorKind::NotFound,

@@ -54,6 +54,7 @@ const PIECES: &[Piece] = &[
         files: &[
             herdr_file!("mods/shaun/brief.js"),
             herdr_file!("mods/shaun/brief.svg"),
+            herdr_file!("mods/shaun/diff.js"),
             herdr_file!("mods/shaun/icon.svg"),
             herdr_file!("mods/shaun/label.js"),
             herdr_file!("mods/shaun/main.js"),
@@ -61,6 +62,14 @@ const PIECES: &[Piece] = &[
             herdr_file!("mods/shaun/tasks.js"),
             herdr_file!("mods/shaun/tools.js"),
             herdr_file!("mods/shaun/worktree.js"),
+        ],
+    },
+    Piece {
+        path: "mods/shaun-diff",
+        files: &[
+            herdr_file!("mods/shaun-diff/main.js"),
+            herdr_file!("mods/shaun-diff/mod.json"),
+            herdr_file!("mods/shaun-diff/rows.js"),
         ],
     },
     Piece {
@@ -134,6 +143,27 @@ mod tests {
             }
         }
         assert_eq!(embedded(), found);
+    }
+
+    #[test]
+    fn the_diff_mod_lays_out_rows_as_tested() {
+        // The pairing of unified lines into side-by-side rows is plain
+        // JavaScript with its own tests. Skipped where node isn't installed.
+        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("herdr-tests/rows.test.js");
+        let output = match std::process::Command::new("node")
+            .arg("--test")
+            .arg(&tests)
+            .output()
+        {
+            Ok(output) => output,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(e) => panic!("could not run node: {e}"),
+        };
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 
     #[test]

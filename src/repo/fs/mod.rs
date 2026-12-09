@@ -48,6 +48,11 @@ impl FsRepo {
         &self.root
     }
 
+    /// The project's folder in shaun's data folder.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn tasks_dir(&self) -> PathBuf {
         self.dir.join("tasks")
     }

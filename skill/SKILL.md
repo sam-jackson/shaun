@@ -39,6 +39,7 @@ Reading and changing the job sheet (safe for you to run):
 - `shaun show <id> [--json]`: one task in full: title, status, worktree, terminals, body, notes.
 - `shaun update <id> [--title T] [--body B] [--note N] [--status S]`: change a task. At least one flag; `S` is one of `todo`, `in_progress`, `blocked`, `review`, `done`. `--note` adds a note; the others replace.
 - `shaun tools [--json]`: list the tools `shaun tool` can run (e.g. `git-diff`, `bash`, `claude`).
+- `shaun diff new <id> [--json]`: snapshot a task's changes (committed and uncommitted, against its merge base with the main checkout's branch) as a diff session, and print its id. Needs a started task. `shaun diff list <id> [--json]` lists a task's sessions, newest first; `shaun diff show <session> [--json]` prints one (the diff text, or the parsed files and hunks). The client views a session in herdr, from the task dialog's Diff button.
 - `shaun start <id> --prepare [--worktree <path>]`: make (or reuse) the task's git worktree, mark it `in_progress`, and print the worktree's path, without running an agent.
 
 To read tasks, use `shaun list --json` and `shaun show <id> --json` (a task is

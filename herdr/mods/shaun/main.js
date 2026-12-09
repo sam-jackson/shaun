@@ -20,7 +20,10 @@ import { loadTools } from "./tools.js";
 //   See landTask. For a task with a worktree, its Tools drop-down lists
 //   the tools the panel read once with `shaun tools --json`; picking one
 //   opens a new herdr tab in the herdr space for the task's worktree running
-//   `shaun tool <id> <name>`, then closes the dialog.
+//   `shaun tool <id> <name>`, then closes the dialog. Its Diff button runs
+//   `shaun diff new <id> --json`, opens a shaun-diff mod tab for the new
+//   session in that same space, then closes the dialog (see diff.js); if
+//   `diff new` fails, the dialog shows why.
 // - Under each task, in the panel and its dialog, the herdr agents
 //   dispatched to it that are still live (see liveAgents in tasks.js).
 //   Each line looks like a row of herdr's Agents list: the program's icon,
@@ -73,6 +76,9 @@ export default class Shaun extends View {
       if (window()?.visible === false) return;
       cx.notify();
     });
+
+    // A task's dialog keeps its Diff button's state here.
+    this.diff = { busy: false, error: null };
 
     // `herdr-app check` runs init for real: don't run shaun there. A task's
     // dialog shows the task it was given and runs nothing.
@@ -136,7 +142,7 @@ export default class Shaun extends View {
 
   render(cx) {
     const t = theme();
-    if (props()?.task) return taskDetails(t, props());
+    if (props()?.task) return taskDetails(t, { ...props(), diff: this.diff });
     if (props()?.brief) return briefDialog(t, this.briefState, this.handle);
 
     // Focus on a terminal in another folder loads its tasks straight away.

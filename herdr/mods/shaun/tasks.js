@@ -2,6 +2,7 @@ import { div, image, svg } from "gpui-kit";
 import { Button, v_flex, h_flex, TextView } from "gpui-base";
 import { agents, closeOverlay, exec, home, notify, openOverlay, panes, run, spaces, terminals } from "herdr";
 import { clean, label } from "./label.js";
+import { canDiff, diffButton } from "./diff.js";
 import { canUseTools, toolsMenu } from "./tools.js";
 import { openInWorktree } from "./worktree.js";
 
@@ -250,12 +251,14 @@ function openTask(task, project, command, tools) {
  * button (see canStart and startTask) runs `shaun start <id>` in a new tab
  * in the task's worktree space. Its Land button (see canLand and landTask)
  * runs `shaun land <id>` in a new tab in the same space, and its Tools
- * drop-down (see canUseTools) runs `shaun tool <id> <name>` in one. The task is a
+ * drop-down (see canUseTools) runs `shaun tool <id> <name>` in one. Its Diff
+ * button (see diff.js) makes a diff session and shows it in a mod tab, or
+ * shows why it couldn't, here. `diff` is its `{ busy, error }` state. The task is a
  * snapshot from when it was opened; its agents are looked up live, so their
  * status stays current, and the view redraws every 30s to keep their times
  * current (see main.js).
  */
-export function taskDetails(t, { task, project, command, tools, overlay }) {
+export function taskDetails(t, { task, project, command, tools, overlay, diff }) {
   const facts = [
     task.worktree ? `Worktree ${tilde(task.worktree)}` : null,
   ].filter(Boolean);
@@ -272,7 +275,9 @@ export function taskDetails(t, { task, project, command, tools, overlay }) {
             .child(div().text_size(15).font_semibold().child(task.title))
             .child(h_flex().gap(12).items_center().flex_wrap()
               .child(statusBadge(t, task))
-              .children(facts.map((fact) => div().text_size(11.5).text_color(t.dim).child(fact)))))
+              .children(facts.map((fact) => div().text_size(11.5).text_color(t.dim).child(fact))))
+            .when(Boolean(diff?.error), (el) => el.child(
+              div().text_size(12).text_color(t.blocked).child(diff.error))))
         .when(canStart(task, project, command), (el) => el.child(
           Button.new("task-start").flex_none().h(28).px(12).flex().items_center().justify_center()
             .rounded(6).text_size(12.5).cursor_pointer()
@@ -285,6 +290,8 @@ export function taskDetails(t, { task, project, command, tools, overlay }) {
             .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
             .on_click(() => landTask(task, command, overlay))
             .child(div().child("Land"))))
+        .when(canDiff(task, project, command) && diff, (el) => el.child(
+          diffButton(t, task, project, command, overlay, diff)))
         .when(canUseTools(task, project, command, tools), (el) => el.child(
           toolsMenu(t, task, command, tools, overlay)))
         .child(

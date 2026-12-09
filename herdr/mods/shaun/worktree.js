@@ -42,3 +42,17 @@ function tabName(task) {
 export function shortName(name) {
   return name.length > 32 ? `${name.slice(0, 31)}…` : name;
 }
+
+// Open a tab showing the mod `mod` with `props`, named `name`, in the space
+// whose folder is `worktree`. As openInWorktree does, make the space for it
+// if there is none; `space.new` can't show a mod, so the new space, which
+// herdr shows at once, gets the mod's tab beside its first terminal.
+export function openModInWorktree(worktree, mod, props, name) {
+  const space = worktreeSpace(spaces(), worktree);
+  if (space) {
+    run("tab.new", { space: space.id, name, mod, props });
+  } else {
+    run("space.new", { name: baseName(worktree), folder: worktree });
+    run("tab.new", { name, mod, props });
+  }
+}

@@ -2,6 +2,7 @@ mod agent;
 mod brief;
 mod claude;
 mod data_dir;
+mod diff;
 mod git;
 mod herdr;
 mod install;
@@ -111,6 +112,13 @@ enum Command {
         name: String,
     },
 
+    /// Diff sessions: saved snapshots of a task's changes, for the herdr diff
+    /// viewer
+    Diff {
+        #[command(subcommand)]
+        action: DiffAction,
+    },
+
     /// Update a task as work progresses
     Update {
         /// The task to update
@@ -138,6 +146,41 @@ enum Command {
     Install {
         #[command(subcommand)]
         target: Option<InstallTarget>,
+    },
+}
+
+#[derive(Subcommand)]
+enum DiffAction {
+    /// Snapshot a task's changes against its merge base with the main
+    /// checkout's branch, and print the new session's id
+    New {
+        /// The task whose changes to snapshot
+        id: u64,
+
+        /// Print the session as JSON, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// List a task's diff sessions, newest first
+    List {
+        /// The task whose sessions to list
+        id: u64,
+
+        /// Print the sessions as a JSON array, for other programs to read
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Show a session: its stored diff text, or with --json the files and
+    /// hunks the herdr diff viewer reads
+    Show {
+        /// The session's id
+        session: String,
+
+        /// Print the session as a JSON object, for other programs to read
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -185,6 +228,7 @@ fn run(command: Command) -> io::Result<ExitCode> {
 
     let repo = FsRepo::open(&env::current_dir()?)?;
     let root = repo.root().to_path_buf();
+    let store = diff::FsDiffStore::new(repo.dir().to_path_buf());
     let sheet = JobSheet::new(repo);
 
     match command {
@@ -233,6 +277,7 @@ fn run(command: Command) -> io::Result<ExitCode> {
                 herdr::terminal_from_env(),
             ));
         }
+        Command::Diff { action } => run_diff(&sheet, &store, &root, action)?,
         Command::Update {
             id,
             title,
@@ -265,6 +310,58 @@ fn run(command: Command) -> io::Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn run_diff(
+    sheet: &JobSheet<FsRepo>,
+    store: &diff::FsDiffStore,
+    root: &std::path::Path,
+    action: DiffAction,
+) -> io::Result<()> {
+    match action {
+        DiffAction::New { id, json } => {
+            let session = diff::create(sheet, store, root, id)?;
+            if json {
+                println!("{}", to_json(&diff::view(sheet, session)?)?);
+            } else {
+                println!("{}", session.id);
+            }
+        }
+        DiffAction::List { id, json } => {
+            // Say so if there is no such task, rather than listing nothing.
+            sheet.get(id)?;
+            let sessions = store.list(id)?;
+            if json {
+                let views = sessions
+                    .into_iter()
+                    .map(|session| diff::view(sheet, session))
+                    .collect::<io::Result<Vec<_>>>()?;
+                println!("{}", to_json(&views)?);
+            } else {
+                for session in &sessions {
+                    println!("{}", diff::list_line(session)?);
+                }
+            }
+        }
+        DiffAction::Show { session, json } => {
+            let found = store.find(&session)?.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("no diff session {session}"),
+                )
+            })?;
+            if json {
+                println!("{}", to_json(&diff::view(sheet, found)?)?);
+            } else {
+                print!("{}", found.diff);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn to_json<T: serde::Serialize>(value: &T) -> io::Result<String> {
+    serde_json::to_string_pretty(value).map_err(io::Error::other)
 }
 
 /// Install one integration, or every one when `target` is `None`.
