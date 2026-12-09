@@ -6,7 +6,10 @@ import { openModInWorktree, shortName } from "./worktree.js";
 // The task dialog's Diff button: snapshot the task's changes as a diff
 // session (`shaun diff new <id> --json`), then show it in a shaun-diff mod
 // tab in the herdr space for the task's worktree, and close the dialog.
-// Every click makes a new session. shaun alone knows what a diff is; see
+// A session is the worktree's HEAD commit, so pressing Diff again on an
+// unchanged worktree opens the same session, comments and all, and a
+// worktree with uncommitted changes is refused (the message shows in the
+// dialog). shaun alone knows what a diff is; see
 // mods/shaun-diff for how one is drawn.
 
 // Whether the dialog shows Diff: the same as Tools. A task with a worktree,

@@ -42,7 +42,10 @@ pub fn review<R: TaskRepo>(
     let task = sheet.get(session.task)?;
     let count = unanswered(&session.comments).len();
     if count == 0 {
-        println!("Session {}: no unanswered comments.", session.id);
+        println!(
+            "Session {}: no unanswered comments.",
+            super::short(&session.id)
+        );
         return Ok(());
     }
     let template = templates::load(&data_dir::data_dir()?, templates::REVIEW)?;
@@ -54,7 +57,7 @@ pub fn review<R: TaskRepo>(
     println!(
         "Replying to {count} comment conversation{} on session {} of task {}, in {}",
         if count == 1 { "" } else { "s" },
-        session.id,
+        super::short(&session.id),
         task.id,
         session.worktree.display()
     );
@@ -79,7 +82,7 @@ fn check_worktree(session: &Session) -> io::Result<()> {
         ErrorKind::NotFound,
         format!(
             "session {}'s worktree {} is not a git worktree any more",
-            session.id,
+            super::short(&session.id),
             session.worktree.display()
         ),
     ))
@@ -192,7 +195,7 @@ mod tests {
 
     fn session(id: &str, task: u64, worktree: PathBuf) -> Session {
         Session {
-            id: id.to_string(),
+            id: format!("{id:0<40}"),
             task,
             made_at: 1,
             parent_branch: "main".to_string(),
@@ -210,7 +213,7 @@ mod tests {
         let repo = repo();
         let root = repo.path().canonicalize().unwrap();
         let task = add(&sheet(data.path(), &root), "Fix it");
-        let session = session("sess1234", task.id, root.clone());
+        let session = session("5e551234", task.id, root.clone());
 
         let message = render(
             "{{id}} {{title}} {{session}} {{parent-branch}} {{merge-base}} {{head}} {{worktree}} `{{image-name}}`",
@@ -223,8 +226,9 @@ mod tests {
         assert_eq!(
             message,
             format!(
-                "{} Fix it sess1234 main abc1234 def5678 {} `shaun`",
+                "{} Fix it {:0<40} main abc1234 def5678 {} `shaun`",
                 task.id,
+                "5e551234",
                 root.display()
             )
         );
@@ -235,7 +239,7 @@ mod tests {
             "shaun",
         )
         .unwrap();
-        assert!(built_in.contains("shaun diff show sess1234 --json"));
+        assert!(built_in.contains(&format!("shaun diff show {:0<40} --json", "5e551234")));
         assert!(!built_in.contains("{{"), "{built_in}");
     }
 
@@ -255,10 +259,10 @@ mod tests {
         let root = repo.path().canonicalize().unwrap();
         let store = FsDiffStore::new(data.path().to_path_buf());
 
-        let e = review(&sheet(data.path(), &root), &store, "nope", None).unwrap_err();
+        let e = review(&sheet(data.path(), &root), &store, "dead", None).unwrap_err();
 
         assert_eq!(e.kind(), ErrorKind::NotFound);
-        assert!(e.to_string().contains("no diff session nope"), "{e}");
+        assert!(e.to_string().contains("no diff session dead"), "{e}");
     }
 
     #[test]
@@ -269,10 +273,10 @@ mod tests {
         let sheet = sheet(data.path(), &root);
         let task = add(&sheet, "t");
         let store = FsDiffStore::new(data.path().to_path_buf());
-        let gone = session("sess1234", task.id, root.join(".worktree/gone"));
+        let gone = session("5e551234", task.id, root.join(".worktree/gone"));
         store.save(&gone).unwrap();
 
-        let e = review(&sheet, &store, "sess1234", None).unwrap_err();
+        let e = review(&sheet, &store, "5e551234", None).unwrap_err();
 
         assert!(e.to_string().contains("is not a git worktree"), "{e}");
     }
@@ -285,7 +289,7 @@ mod tests {
         let sheet = sheet(data.path(), &root);
         let task = add(&sheet, "t");
         let store = FsDiffStore::new(data.path().to_path_buf());
-        let mut answered = session("sess1234", task.id, root.clone());
+        let mut answered = session("5e551234", task.id, root.clone());
         answered.comments = vec![
             comment("a", Author::User, 1, None),
             comment("b", Author::Agent, 2, Some("a")),
@@ -293,7 +297,7 @@ mod tests {
         store.save(&answered).unwrap();
 
         // Would fail trying to run claude with a terminal to record, if it ran.
-        review(&sheet, &store, "sess1234", Some("term".into())).unwrap();
+        review(&sheet, &store, "5e551234", Some("term".into())).unwrap();
 
         assert!(sheet.get(task.id).unwrap().terminals.is_empty());
     }

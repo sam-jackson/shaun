@@ -309,7 +309,7 @@ mod tests {
         let store = FsDiffStore::new(data.path().to_path_buf());
         store
             .save(&Session {
-                id: "abc12345".into(),
+                id: format!("{:0<40}", "abc12345"),
                 task: 1,
                 made_at: 0,
                 parent_branch: "main".into(),
@@ -346,7 +346,8 @@ mod tests {
         assert_eq!(session.comments, [comment]);
         // The diff is untouched.
         assert_eq!(session.diff, DIFF);
-        let json = std::fs::read_to_string(store.session_path(1, "abc12345")).unwrap();
+        let json = std::fs::read_to_string(store.session_path(1, &format!("{:0<40}", "abc12345")))
+            .unwrap();
         assert!(json.contains("\"author\": \"user\""), "{json}");
         assert!(json.contains("\"side\": \"new\""), "{json}");
     }
@@ -362,7 +363,7 @@ mod tests {
         assert_eq!(store.find("abc12345").unwrap().unwrap().comments, [keep]);
         let e = remove(&store, "abc12345", &gone.id).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::NotFound);
-        let e = remove(&store, "nope0000", "x").unwrap_err();
+        let e = remove(&store, "dead0000", "x").unwrap_err();
         assert!(e.to_string().contains("no diff session"), "{e}");
     }
 
@@ -394,7 +395,7 @@ mod tests {
     #[test]
     fn a_session_saved_before_comments_loads() {
         let (_data, store) = store_with_session();
-        let path = store.session_path(1, "abc12345");
+        let path = store.session_path(1, &format!("{:0<40}", "abc12345"));
         let mut json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         json.as_object_mut().unwrap().remove("comments");

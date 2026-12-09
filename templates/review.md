@@ -28,8 +28,7 @@ answer, and nothing else.
 3. **Read the code being discussed.** The line numbers are the snapshot's:
    `old` lines are in the parent branch `{{parent-branch}}` at
    `{{merge-base}}` (`git show {{merge-base}}:<file>`), and `new` lines are
-   in the worktree as it was at the snapshot, commit `{{head}}` plus any
-   uncommitted changes then. The diff in `{{image-name}} diff show
+   in commit `{{head}}`, the session's id (`git show {{head}}:<file>`). The diff in `{{image-name}} diff show
    {{session}}` and the lines of the hunks are the reliable source. The
    worktree may have moved on since the snapshot, so a file there may not
    match the line numbers.

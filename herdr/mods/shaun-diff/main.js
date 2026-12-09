@@ -112,7 +112,7 @@ export default class ShaunDiff extends View {
     const removed = files.reduce((n, f) => n + f.removed, 0);
     const facts = [
       `${s.parent_branch} @ ${s.merge_base.slice(0, 7)}`,
-      `HEAD ${s.head.slice(0, 7)}`,
+      `commit ${s.id.slice(0, 7)}`,
       madeAt(s.made_at),
     ];
     return v_flex().flex_none().px(16).pt(14).pb(10).gap(8).border_b_1().border_color(t.border)

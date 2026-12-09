@@ -152,7 +152,7 @@ enum Command {
 #[derive(Subcommand)]
 enum DiffAction {
     /// Snapshot a task's changes against its merge base with the main
-    /// checkout's branch, and print the new session's id
+    /// checkout's branch, and print its id (the worktree's HEAD commit; an existing session is returned as is)
     New {
         /// The task whose changes to snapshot
         id: u64,
@@ -175,7 +175,7 @@ enum DiffAction {
     /// Show a session: its stored diff text, or with --json the files and
     /// hunks the herdr diff viewer reads
     Show {
-        /// The session's id
+        /// The session's id: the commit's full SHA, or any unique prefix of at least 4 characters
         session: String,
 
         /// Print the session as a JSON object, for other programs to read
@@ -192,7 +192,7 @@ enum DiffAction {
     /// Have Claude reply, read-only and unattended, to the comment
     /// conversations on a session that the user has the last word in
     Review {
-        /// The session's id
+        /// The session's id: the commit's full SHA, or any unique prefix of at least 4 characters
         session: String,
     },
 }
@@ -203,7 +203,7 @@ enum CommentAction {
     /// lines, the comment id to reply to, the lines with a few around them,
     /// and its comments oldest first
     List {
-        /// The session's id
+        /// The session's id: the commit's full SHA, or any unique prefix of at least 4 characters
         session: String,
 
         /// Only the conversations the user has the last word in, which wait
@@ -219,7 +219,7 @@ enum CommentAction {
     /// Comment on a run of lines on one side of a file in a session, as
     /// the user, and print the comment's id
     Add {
-        /// The session's id
+        /// The session's id: the commit's full SHA, or any unique prefix of at least 4 characters
         session: String,
 
         /// The file's path (its new path; for a deleted file its old path)
@@ -249,7 +249,7 @@ enum CommentAction {
 
     /// Reply to a comment: a comment on the same lines, in its conversation
     Reply {
-        /// The session's id
+        /// The session's id: the commit's full SHA, or any unique prefix of at least 4 characters
         session: String,
 
         /// The comment to reply to
@@ -270,7 +270,7 @@ enum CommentAction {
 
     /// Delete a comment, and its replies, from a session
     Delete {
-        /// The session's id
+        /// The session's id: the commit's full SHA, or any unique prefix of at least 4 characters
         session: String,
 
         /// The comment's id
@@ -414,11 +414,13 @@ fn run_diff(
 ) -> io::Result<()> {
     match action {
         DiffAction::New { id, json } => {
-            let session = diff::create(sheet, store, root, id)?;
+            let (session, existing) = diff::create(sheet, store, root, id)?;
             if json {
                 println!("{}", to_json(&diff::view(sheet, session)?)?);
+            } else if existing {
+                println!("{} (existing session)", diff::short(&session.id));
             } else {
-                println!("{}", session.id);
+                println!("{}", diff::short(&session.id));
             }
         }
         DiffAction::List { id, json } => {
