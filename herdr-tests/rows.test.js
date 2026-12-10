@@ -1,4 +1,4 @@
-// Run with `node --test herdr-tests` (`cargo test` does, when node is there).
+// Run with `node --test herdr-tests/*.test.js` (`cargo test` does, when node is there).
 import test from "node:test";
 import assert from "node:assert/strict";
 import {

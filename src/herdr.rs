@@ -54,6 +54,7 @@ const PIECES: &[Piece] = &[
         files: &[
             herdr_file!("mods/shaun/brief.js"),
             herdr_file!("mods/shaun/brief.svg"),
+            herdr_file!("mods/shaun/checkout.js"),
             herdr_file!("mods/shaun/diff.js"),
             herdr_file!("mods/shaun/icon.svg"),
             herdr_file!("mods/shaun/label.js"),
@@ -149,10 +150,15 @@ mod tests {
     fn the_diff_mod_lays_out_rows_as_tested() {
         // The pairing of unified lines into side-by-side rows is plain
         // JavaScript with its own tests. Skipped where node isn't installed.
-        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("herdr-tests/rows.test.js");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("herdr-tests");
+        let tests: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.to_string_lossy().ends_with(".test.js"))
+            .collect();
         let output = match std::process::Command::new("node")
             .arg("--test")
-            .arg(&tests)
+            .args(&tests)
             .output()
         {
             Ok(output) => output,

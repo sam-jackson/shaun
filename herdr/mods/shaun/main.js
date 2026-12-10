@@ -1,7 +1,8 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, focused, home, layout, panes, props, readTextFile, spaces, theme, window } from "herdr";
-import { briefButton, briefDialog, newBriefState } from "./brief.js";
+import { briefButton, briefDialog, checkFolder, newBriefState } from "./brief.js";
+import { defaultText } from "./checkout.js";
 import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 import { loadTools } from "./tools.js";
 
@@ -37,7 +38,10 @@ import { loadTools } from "./tools.js";
 //   current.
 // - A "New brief" button in the panel's header, opening a dialog (props
 //   `{ brief, command, project }`) for a brief. Submitting it starts
-//   `shaun brief` in a new terminal in the project's folder. See brief.js.
+//   `shaun brief` in a new terminal in the project's folder. When that
+//   folder is in a linked git worktree, the dialog warns that the agent will
+//   read the worktree's code, and a "Switch to <parent branch>" button in the warning runs
+//   the dialog's scope to the main checkout instead. See brief.js and checkout.js.
 //
 // The panel reads tasks with `shaun list --json` in the focused terminal's
 // folder when it is shown, when that folder changes and every few seconds
@@ -70,6 +74,15 @@ export default class Shaun extends View {
       this.briefState = newBriefState();
       this.handle = cx.focus_handle();
       this.briefState.focus();
+      this.checkout = null; // set when the folder is a linked worktree
+      checkFolder(props().project, (found) => {
+        this.checkout = found;
+        // In a worktree, start the text with what it's based on, unless typing began.
+        if (found !== null && this.briefState.value() === "") {
+          this.briefState.set_value(defaultText(found, props().project.folder));
+        }
+        cx.notify();
+      });
       cx.timer.after(600, () => this.briefState.focus());
       return;
     }
@@ -147,7 +160,7 @@ export default class Shaun extends View {
   render(cx) {
     const t = theme();
     if (props()?.task) return taskDetails(t, { ...props(), diff: this.diff });
-    if (props()?.brief) return briefDialog(t, this.briefState, this.handle);
+    if (props()?.brief) return briefDialog(t, this.briefState, this.handle, this.checkout ?? null);
 
     // Focus on a terminal in another folder loads its tasks straight away.
     // No cx.notify() here: herdr doesn't allow it while rendering, and the
