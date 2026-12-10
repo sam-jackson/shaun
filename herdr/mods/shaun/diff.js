@@ -1,7 +1,7 @@
 import { Button } from "gpui-base";
 import { div } from "gpui-kit";
-import { closeOverlay, exec } from "herdr";
-import { openModInWorktree, shortName } from "./worktree.js";
+import { exec } from "herdr";
+import { dismiss, openModInWorktree, shortName } from "./worktree.js";
 
 // The task dialog's Diff button: snapshot the task's changes as a diff
 // session (`shaun diff new <id> --json`), then show it in a shaun-diff mod
@@ -46,7 +46,7 @@ async function diffTask(task, project, command, overlay, state, notify) {
     }
     openModInWorktree(task.worktree, "shaun-diff", { session: session.id, project, command },
       shortName(`diff ${task.id}`));
-    closeOverlay(overlay);
+    dismiss(overlay);
   } finally {
     state.busy = false;
     notify();

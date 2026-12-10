@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { Popover, v_flex, h_flex } from "gpui-base";
-import { closeOverlay, exec, home } from "herdr";
-import { openInWorktree, shortName } from "./worktree.js";
+import { exec, home } from "herdr";
+import { dismiss, openInWorktree, shortName } from "./worktree.js";
 
 // The tools, commands the client runs on a task's work: the task dialog's
 // Tools drop-down lists `shaun tools --json`, and picking one opens a tab
@@ -83,5 +83,5 @@ function openTool(task, command, tool, overlay) {
   openInWorktree(task, task.worktree,
     [command.command, ...command.args, "tool", String(task.id), tool.name],
     tool.agent === true ? null : shortName(`${tool.name} ${task.id}`));
-  closeOverlay(overlay);
+  dismiss(overlay);
 }

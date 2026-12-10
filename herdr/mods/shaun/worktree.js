@@ -1,4 +1,13 @@
-import { run, spaces } from "herdr";
+import { closeOverlay, run, spaces } from "herdr";
+import { trimSlash, worktreeSpace } from "./match.js";
+
+export { worktreeSpace };
+
+// Close the dialog an action ran from. With no overlay
+// (null) there is nothing to close.
+export function dismiss(overlay) {
+  if (overlay !== null) closeOverlay(overlay);
+}
 
 // Opening a tab in a task's worktree, for Start, Land and the tools.
 
@@ -20,19 +29,6 @@ export function openInWorktree(task, worktree, argv, name = tabName(task), focus
 // `{ [key]: name }`, or nothing for an absent name: an unnamed tab.
 function named(name, key = "name") {
   return name == null ? {} : { [key]: name };
-}
-
-/**
- * The space on this computer whose folder is `worktree`, or null. The
- * first one wins if there are several.
- */
-export function worktreeSpace(list, worktree) {
-  const want = trimSlash(worktree);
-  return list.find((s) => s.machine === null && trimSlash(s.folder ?? "") === want) ?? null;
-}
-
-function trimSlash(path) {
-  return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
 
 // The last part of a path: a worktree's folder name, `t-<id>-<slug>`.

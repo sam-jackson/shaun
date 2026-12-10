@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, focused, home, layout, panes, props, readTextFile, spaces, theme, window } from "herdr";
 import { briefButton, briefDialog, checkFolder, newBriefState } from "./brief.js";
 import { defaultText } from "./checkout.js";
+import { currentTask } from "./match.js";
 import { loadTasks, openTasks, taskDetails, taskList, tilde } from "./tasks.js";
 import { loadTools } from "./tools.js";
 
@@ -29,6 +30,14 @@ import { loadTools } from "./tools.js";
 //   `shaun diff new <id> --json`, opens a shaun-diff mod tab for the new
 //   session in that same space, then closes the dialog (see diff.js); if
 //   `diff new` fails, the dialog shows why.
+// - In a task's worktree space (the active space's folder is a task's
+//   `worktree`, done or not; see currentTask in match.js), that task's row
+//   is highlighted (a raised background and an accent bar, its agent lines
+//   included) and, if the task is open, listed first. A done one is
+//   highlighted in the Done panel, where it is. The row's click opens the
+//   dialog with the task's buttons, as for any row. It follows the active
+//   space and each poll (within POLL_MS). See currentFirst in match.js and
+//   taskRow in tasks.js.
 // - Under each task, in the panel and its dialog, the herdr agents
 //   dispatched to it that are still live (see liveAgents in tasks.js).
 //   Each line looks like a row of herdr's Agents list: the program's icon,
@@ -175,6 +184,7 @@ export default class Shaun extends View {
     // the folder whose job sheet it shows.
     const state = {
       tasks: this.tasks, error: this.error, project: this.project, command: this.command, tools: this.tools,
+      current: currentTask(this.tasks, spaces().find((s) => s.active), this.project),
     };
     const bare = props()?.bare === true;
     return v_flex().id("shaun-tasks").size_full().min_h(0).overflow_hidden()

@@ -4,7 +4,8 @@ import { agents, closeOverlay, exec, home, notify, openOverlay, panes, run, spac
 import { clean, label } from "./label.js";
 import { canDiff, diffButton } from "./diff.js";
 import { canUseTools, toolsMenu } from "./tools.js";
-import { openInWorktree, worktreeSpace } from "./worktree.js";
+import { currentFirst } from "./match.js";
+import { dismiss, openInWorktree, worktreeSpace } from "./worktree.js";
 
 // The Tasks panel's list and a task's dialog: the project's job sheet, read
 // with `shaun list --json`. The mod never writes the job sheet: shaun does.
@@ -14,6 +15,10 @@ import { openInWorktree, worktreeSpace } from "./worktree.js";
 // Its Land button, for a task in review, opens a tab running
 // `shaun land <id>`, whose agent puts the task's branch onto its parent branch.
 // Its Tools drop-down (see tools.js) runs a tool on the task's work.
+//
+// In a task's worktree space, that task's row is highlighted, and first in
+// the list if the task is open (see currentFirst in match.js and taskRow).
+// A done one is highlighted in the Done panel, where it is.
 //
 // Done tasks whose worktree still has an open herdr space are listed after
 // the open tasks, in a Done panel with a Close all button; each also has a ×
@@ -105,11 +110,12 @@ export function leftoverTasks(tasks, project) {
 /**
  * The list of tasks, or a message in its place. `state` is `{ tasks, error }`:
  * `tasks` is null until the first load, and `error` is the last load's
- * message, shown above any tasks. `tools` is what loadTools gave, or null
+ * message, shown above any tasks. `current` is the panel's current task (see
+ * currentTask in match.js), or null: its row is highlighted and, if open, first. `tools` is what loadTools gave, or null
  * until it has, for the dialog a task opens.
  */
-export function taskList(t, { tasks, error, project, command, tools }) {
-  const rows = tasks ? openTasks(tasks) : [];
+export function taskList(t, { tasks, error, project, command, tools, current = null }) {
+  const rows = tasks ? currentFirst(openTasks(tasks), current) : [];
   const leftovers = tasks ? leftoverTasks(tasks, project) : [];
 
   return v_flex().id("task-list").flex_1().min_h(0).p(8).gap(2).overflow_y_scrollbar()
@@ -119,14 +125,14 @@ export function taskList(t, { tasks, error, project, command, tools }) {
       el.child(div().p(4).text_color(t.dim).child("Loading tasks…")))
     .when(tasks !== null && rows.length === 0 && leftovers.length === 0, (el) =>
       el.child(div().p(4).text_color(t.dim).child(tasks.length === 0 ? "No tasks yet." : "No open tasks.")))
-    .children(rows.map((task) => taskRow(t, task, project, command, tools)))
-    .when(leftovers.length > 0, (el) => el.child(donePanel(t, leftovers, project, command, tools)));
+    .children(rows.map((task) => taskRow(t, task, project, command, tools, null, task.id === current?.id)))
+    .when(leftovers.length > 0, (el) => el.child(donePanel(t, leftovers, project, command, tools, current)));
 }
 
 // The panel of done tasks whose space is still open: a grey-bordered box,
 // headed "Done" with a Close all button at its right that closes every one
 // of those spaces (herdr asks first for each with programs running).
-function donePanel(t, leftovers, project, command, tools) {
+function donePanel(t, leftovers, project, command, tools, current) {
   return v_flex().id("done-panel").flex_none().mt(8).rounded(8).border_1().border_color(t.border)
     .child(h_flex().px(10).py(6).gap(8).items_center()
       .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Done"))
@@ -136,7 +142,7 @@ function donePanel(t, leftovers, project, command, tools) {
         .on_click(() => { for (const { space } of leftovers) run("space.close", { id: space.id }); })
         .child(div().child("Close all"))))
     .child(v_flex().p(4).gap(2)
-      .children(leftovers.map(({ task, space }) => taskRow(t, task, project, command, tools, space))));
+      .children(leftovers.map(({ task, space }) => taskRow(t, task, project, command, tools, space, task.id === current?.id))));
 }
 
 // The herdr agent statuses a line shows an icon for (see agentStatusIcon).
@@ -257,8 +263,10 @@ function statusBadge(t, task) {
 
 // A task's row, and under it a line for each of its live agents. A task
 // with none is just the row. Given its open `space` (a done task), a close
-// button follows the status badge.
-function taskRow(t, task, project, command, tools, space = null) {
+// button follows the status badge. A `highlight`ed row (the current task's)
+// sits on a raised background with an accent bar at its left, agent lines
+// included.
+function taskRow(t, task, project, command, tools, space = null, highlight = false) {
   const row = h_flex().id(`task-${task.id}`).px(8).py(6).gap(10).items_center().rounded(6)
     .cursor_pointer().hover((s) => s.bg(t.hover))
     .on_click(() => openTask(task, project, command, tools))
@@ -267,13 +275,17 @@ function taskRow(t, task, project, command, tools, space = null) {
     .child(statusBadge(t, task))
     .when(Boolean(space), (el) => el.child(closeButton(t, task, space)));
   const live = liveAgents(task, project?.machine ?? null);
-  if (live.length === 0) return row;
+  if (live.length === 0 && !highlight) return row;
   // Indented past the id column, so the lines sit under the title.
-  return v_flex().id(`task-${task.id}-group`).flex_none()
+  const group = v_flex().flex_1().min_w(0)
     .child(row)
-    .child(v_flex().pl(26)
+    .when(live.length > 0, (el) => el.child(v_flex().pl(26)
       .children(live.map((a) =>
-        agentLine(t, `task-${task.id}-agent-${a.address}`, a, true, () => focusAgent(a)))));
+        agentLine(t, `task-${task.id}-agent-${a.address}`, a, true, () => focusAgent(a))))));
+  if (!highlight) return v_flex().id(`task-${task.id}-group`).flex_none().child(group);
+  return h_flex().id(`task-${task.id}-group`).flex_none().rounded(6).bg(t.raised)
+    .child(div().w(3).flex_none().self_stretch().rounded(2).bg(t.solid))
+    .child(group);
 }
 
 // Close a done task's space. Without `confirmed`, herdr asks first when
@@ -332,22 +344,7 @@ export function taskDetails(t, { task, project, command, tools, overlay, diff })
               .children(facts.map((fact) => div().text_size(11.5).text_color(t.dim).child(fact))))
             .when(Boolean(diff?.error), (el) => el.child(
               div().text_size(12).text_color(t.blocked).child(diff.error))))
-        .when(canStart(task, project, command), (el) => el.child(
-          Button.new("task-start").flex_none().h(28).px(12).flex().items_center().justify_center()
-            .rounded(6).text_size(12.5).cursor_pointer()
-            .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
-            .on_click(() => { void startTask(task, project, command, overlay); })
-            .child(div().child("Start"))))
-        .when(canLand(task, project, command), (el) => el.child(
-          Button.new("task-land").flex_none().h(28).px(12).flex().items_center().justify_center()
-            .rounded(6).text_size(12.5).cursor_pointer()
-            .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
-            .on_click(() => landTask(task, command, overlay))
-            .child(div().child("Land"))))
-        .when(canDiff(task, project, command) && diff, (el) => el.child(
-          diffButton(t, task, project, command, overlay, diff)))
-        .when(canUseTools(task, project, command, tools), (el) => el.child(
-          toolsMenu(t, task, command, tools, overlay)))
+        .children(taskActions(t, { task, project, command, tools, overlay, diff }))
         .child(
           div().id("task-close").flex_none().p(4).rounded(6).cursor_pointer()
             .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -369,6 +366,35 @@ export function taskDetails(t, { task, project, command, tools, overlay, diff })
             .children(notes.map((note, i) => h_flex().id(`note-${i}`).gap(8).items_start()
               .child(div().flex_none().text_color(t.dim).child("•"))
               .child(div().flex_1().min_w(0).child(markdown(t, `note-text-${i}`, note, ""))))))));
+}
+
+/**
+ * The action buttons for a task in its dialog: Start (canStart), Land (canLand), Diff (canDiff,
+ * given a `diff` `{ busy, error }` state) and the Tools drop-down
+ * (canUseTools), each only when its condition holds. `overlay` is the
+ * dialog to close after an action.
+ */
+export function taskActions(t, { task, project, command, tools, overlay, diff }) {
+  const button = (id, text, onClick) =>
+    Button.new(id).flex_none().h(28).px(12).flex().items_center().justify_center()
+      .rounded(6).text_size(12.5).cursor_pointer()
+      .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
+      .on_click(onClick)
+      .child(div().child(text));
+  const actions = [];
+  if (canStart(task, project, command)) {
+    actions.push(button("task-start", "Start", () => { void startTask(task, project, command, overlay); }));
+  }
+  if (canLand(task, project, command)) {
+    actions.push(button("task-land", "Land", () => landTask(task, command, overlay)));
+  }
+  if (canDiff(task, project, command) && diff) {
+    actions.push(diffButton(t, task, project, command, overlay, diff));
+  }
+  if (canUseTools(task, project, command, tools)) {
+    actions.push(toolsMenu(t, task, command, tools, overlay));
+  }
+  return actions;
 }
 
 // Whether the dialog shows Start: every task but a done one (shaun start
@@ -402,7 +428,7 @@ async function startTask(task, project, command, overlay) {
       return;
     }
     openInWorktree(task, worktree, [command.command, ...command.args, "start", String(task.id)]);
-    closeOverlay(overlay);
+    dismiss(overlay);
   } finally {
     starting.delete(task.id);
   }
@@ -428,7 +454,7 @@ export function canLand(task, project, command) {
 // client sees the agent at work and can answer it.
 function landTask(task, command, overlay) {
   openInWorktree(task, task.worktree, [command.command, ...command.args, "land", String(task.id)]);
-  closeOverlay(overlay);
+  dismiss(overlay);
 }
 
 /**

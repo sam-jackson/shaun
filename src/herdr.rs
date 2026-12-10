@@ -59,6 +59,7 @@ const PIECES: &[Piece] = &[
             herdr_file!("mods/shaun/icon.svg"),
             herdr_file!("mods/shaun/label.js"),
             herdr_file!("mods/shaun/main.js"),
+            herdr_file!("mods/shaun/match.js"),
             herdr_file!("mods/shaun/mod.json"),
             herdr_file!("mods/shaun/tasks.js"),
             herdr_file!("mods/shaun/tools.js"),
