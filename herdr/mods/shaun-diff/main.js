@@ -285,7 +285,7 @@ export default class ShaunDiff extends View {
         return commentedLines.has(`${side}:${line.number}`) ? 1 : 0;
       };
       pos.rows.set(`${i}:${row.index}`, out.length);
-      let el = h_flex().id(`diff-row-${i}-${row.index}`).flex_none().font_family(family).text_size(size).h(height)
+      let el = h_flex().id(`diff-row-${i}-${row.index}`).flex_none().font_family(family).text_size(size).min_h(height).items_stretch()
         // One press handler per row, not per cell: the side is the half pressed.
         .on_mouse_down("left", (e, cx) => {
           const side = e.local_position.x < e.bounds.width / 2 ? "old" : "new";
@@ -293,8 +293,8 @@ export default class ShaunDiff extends View {
         });
       if (this.drag !== null) el = el.on_mouse_move((_e, cx) => this.dragTo(i, row.index, cx));
       out.push(el
-        .child(cell(t, row.left, "left", mark(row.left, "old")))
-        .child(cell(t, row.right, "right", mark(row.right, "new"))));
+        .child(cell(t, row.left, "left", mark(row.left, "old"), height))
+        .child(cell(t, row.right, "right", mark(row.right, "new"), height)));
       for (const comment of byRow.get(row.index) ?? []) {
         pos.comments.set(comment.id, out.length);
         out.push(this.commentBox(t, comment, lasts.has(comment.id)));
@@ -579,21 +579,24 @@ function button(t, id, label, primary, enabled, action) {
 
 // One side of a row: its line number and its text, tinted when changed,
 // selected or commented. A blank cell is padding, opposite a line that has
-// no counterpart.
-function cell(t, line, side, mark) {
+// no counterpart. Text wraps inside its half, so a row is as tall as its taller
+// side; the cell stretches to the row, so its tint and border run the full
+// height. A text line is `height` tall, so a one-line row is `height` high and
+// the line number sits beside the first line of a wrapped one.
+function cell(t, line, side, mark, height) {
   // One background, chosen here: each builder call costs in a long file.
   let bg = null;
   if (line === null) bg = t.raised;
   else if (line.kind !== "context") bg = tint(line.kind === "added" ? t.ansi2 : t.ansi1, 0.16);
   if (mark === 1) bg = tint(t.ansi3, 0.2);
   else if (mark === 2) bg = tint(t.ansi4, 0.35);
-  let el = h_flex().flex_1().min_w(0).h_full().items_center();
+  let el = h_flex().flex_1().min_w(0).items_start();
   if (side === "right") el = el.border_l_1().border_color(t.border);
   if (bg !== null) el = el.bg(bg);
   return el
-    .child(div().flex_none().w(NUMBER_WIDTH).pr(8).flex().justify_end().text_color(t.dim)
+    .child(div().flex_none().w(NUMBER_WIDTH).pr(8).flex().justify_end().line_height(`${height}px`).text_color(t.dim)
       .child(line?.number == null ? "" : String(line.number)))
-    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground)
+    .child(div().flex_1().min_w(0).whitespace_normal().line_height(`${height}px`).text_color(t.foreground)
       .child(line === null ? "" : line.text));
 }
 
@@ -605,7 +608,7 @@ function tint(colour, alpha) {
 }
 
 // Longest line drawn, in characters: a longer one is cut, so a minified file
-// can't make a row costly to lay out.
+// can't make a row costly to wrap and lay out.
 const MAX_LINE = 1000;
 
 // What to draw for a line of text. Text draws a tab as nothing, so each tab
